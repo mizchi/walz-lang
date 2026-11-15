@@ -143,6 +143,51 @@
         (then (return (@result.ok "walz:core")))
         (else (nop)))
       (if
+        (&&
+          (>= (@bytes.len $b) 5)
+          (call $bytes.equal (@bytes.slice $b 0 5) (@string.bytes "walz:")))
+        (then
+          (return
+            (block
+              (result $result<$string, (ref $project-error)>)
+              (if
+                (<= (@bytes.len $b) 5)
+                (then (return (@result.err (call $tree.error $n 200))))
+                (else (nop)))
+              (@for $name
+                (bind $i i32 5)
+                (while (< $i (@bytes.len $b)))
+                (step (+ $i 1))
+                (@let $c (@bytes.get $b $i)
+                  (@let
+                    (($word
+                       (||
+                         (&& (>= $c 65) (<= $c 90))
+                         (||
+                           (&& (>= $c 97) (<= $c 122))
+                           (|| (&& (>= $c 48) (<= $c 57)) (|| (= $c 45) (= $c 95))))
+                       ))
+                     ($slash
+                       (&&
+                         (= $c 47)
+                         (&&
+                           (> $i 5)
+                           (&&
+                             (< (+ $i 1) (@bytes.len $b))
+                             (!= (@bytes.get $b (- $i 1)) 47))))
+                     ))
+                    (if
+                      (i32.eqz (|| $word $slash))
+                      (then (return (@result.err (call $tree.error $n 200))))
+                      (else (nop))))
+                ))
+              (@match
+                (@string.from-bytes (call $bytes.concat (call $bytes.concat (@string.bytes "walz:/") (@bytes.slice $b 5 (- (@bytes.len $b) 5))) (@string.bytes ".walz")))
+                (@case none () (@result.err (call $tree.error $n 200)))
+                (@case some ($path) (@result.ok $path))))
+          ))
+        (else (nop)))
+      (if
         (i32.eqz
           (&&
             (>= (@bytes.len $b) 2)

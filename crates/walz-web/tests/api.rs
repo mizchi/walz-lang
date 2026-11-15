@@ -12,6 +12,8 @@ fn bridge_preserves_native_and_extension_compilation() {
     for source in [
         r#"(module (func (export "main") (result i32) i32.const 42))"#,
         EXTENSION,
+        r#"(module (@use "walz:simd/bitmap" (func $bitmap.full) (func $bitmap.count))
+          (func $main (export "main") (result i32) (call $bitmap.count (call $bitmap.full 42))))"#,
     ] {
         for optimize in [true, false] {
             let expected =
@@ -37,6 +39,36 @@ fn bridge_preserves_diagnostics_and_recovers_after_failure() {
     assert!(actual.get("wasm").is_none());
     let good: Value = serde_json::from_str(&walz_web::compile_source("(module)", true)).unwrap();
     assert_eq!(good["status"], "success");
+}
+
+#[test]
+fn malformed_bundled_imports_return_diagnostics_through_both_browser_entrypoints() {
+    for selection in [
+        "()",
+        "\"bad\"",
+        "(func)",
+        "(func 1)",
+        "(func $bitmap.full \"alias\")",
+        "(func $missing)",
+    ] {
+        let source = format!(";; 🦀\n(module (@use \"walz:simd/bitmap\" {selection}))");
+        for output in [
+            walz_web::compile_source(&source, true),
+            walz_web::prepare_execution(&source, true),
+        ] {
+            let actual: Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(actual["status"], "error", "{actual}");
+            assert_eq!(actual["diagnostic"]["code"], "E_CORE_MEMBER", "{actual}");
+            assert_eq!(
+                actual["diagnostic"]["primary"]["span"]["start"],
+                source.find(selection).unwrap()
+            );
+            assert!(actual.get("wasm").is_none() && actual.get("program").is_none());
+        }
+        let recovered: Value =
+            serde_json::from_str(&walz_web::compile_source(EXTENSION, true)).unwrap();
+        assert_eq!(recovered["status"], "success");
+    }
 }
 
 const ASYNC: &str = r#"(module

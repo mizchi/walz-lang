@@ -6,7 +6,7 @@
     (func $list-builder.new)
     (func $list-builder.push)
     (func $list-builder.finish))
-  (@use "../../walz/frontend/graph.walz"
+  (@use "walz:frontend/graph"
     (func $graph.new)
     (func $graph.add)
     (func $graph.scc)
@@ -49,14 +49,14 @@
               (@result.ok (call $list-builder.finish<i32> $out))))
         ))))
   (@use "walz:core" (type $bytes))
-  (@use "../../walz/frontend/tree.walz"
+  (@use "walz:frontend/tree"
     (type $project-error)
     (type $rendered)
     (func $tree.read)
     (func $tree.slice)
     (func $tree.render)
     (func $tree.form))
-  (@use "../../walz/frontend/type-order.walz" (func $type-order.run))
+  (@use "walz:frontend/type-order" (func $type-order.run))
   (func $order
     (export "order")
     (param $source $bytes)

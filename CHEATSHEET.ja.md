@@ -659,7 +659,7 @@ try/catch は Wasm 例外の糖衣。ゼロ除算・境界違反等の trap は 
   (func $main (export "main") (result i32) (call $read (call $new))))
 ```
 
-`@namespace` はない。ファイルの `@use` は `./`・`../` で始まる相対パス、組み込みは `walz:core` などのパッケージ名を使う。
+`@namespace` はない。ファイルの `@use` は `./`・`../` で始まる相対パス、コンパイラ同梱モジュールは `walz:core` または `walz:simd/bitmap`・`walz:flatbuffers/reader` のように拡張子を省いた厳密な名前を使う。ソースのチェックアウトは不要で、サードパーティのパッケージ解決は未定義。[静的モジュール](docs/static-modules.md)を参照。
 ドットは識別子の一部で、名前空間を探索しない。選んだ名前だけが束縛され、同じファイルの型・定義は共有する。別名も `@export` で再公開できる。
 `@export (type $T)` は表現も公開し、`@export (opaque $T)` は型だけを公開する。opaque の構築・フィールド／配列操作・match は宣言ファイル内だけ。別名経由も同じ。
 `@public` は `@export` の同義語。ネイティブWATの `(import "host" "member" ...)` と `(export "main" ...)` はWasm ABI用で、静的な `@use` / `@export` と区別する。

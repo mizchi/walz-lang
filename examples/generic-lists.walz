@@ -2,7 +2,7 @@
   (@use "walz:core"
     (type $list)
     (type $string))
-  (@use "../walz/core/list.walz" (func $list.map) (func $list.fold))
+  (@use "walz:core/list" (func $list.map) (func $list.fold))
   (@closure $Scale (@capture $factor i64) (param $x i64) (result i64)
     (i64.mul (local.get $factor) (local.get $x)))
 

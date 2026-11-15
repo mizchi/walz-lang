@@ -28,7 +28,7 @@ Atomics.add(words, 0, 2);       // 同じ領域の変更前の値 1
 api.add(0, 0);                 // 3
 ```
 
-Pass the same `memory` to Workers through structured clone and import it in each Worker. Memory contents are not copied. Core+JSPI ABI temporary storage uses separate unshared memory, so host memory is not subject to allocation or cleanup. Executable examples are in the [Node tests](../runtime/threads.test.mjs) and [browser Worker tests](../runtime/e2e/threads.spec.mjs).
+Pass the same `memory` to Workers through structured clone and import it in each Worker. Memory contents are not copied. Core+JSPI ABI temporary storage uses separate unshared memory, so host memory is not subject to allocation or cleanup. Executable examples are in the [Node tests](../runtime/threads.test.mjs) and [browser Worker tests](../e2e/runtime/threads.spec.mjs).
 
 Typed declarations require `$name` and memory32 page counts. Each page is 64 KiB, with a limit of 65,536 pages. `shared` requires a maximum page count, with initial no greater than maximum. The Wasm engine validates sharing attributes and minimum/maximum page counts on host imports. Atomics can also use memory without `shared`, but wait traps at runtime.
 

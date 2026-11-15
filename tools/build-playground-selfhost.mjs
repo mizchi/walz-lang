@@ -1,7 +1,7 @@
 // A Rust-built seed starts the build. The published compiler is stage 2,
 // compiled by stage 1 in Walz; both stages must reproduce identical bytes.
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,cp,rename} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,readdir,cp,rename} from 'node:fs/promises';
 import {resolve,join,relative} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {build as seedBuild} from '../runtime/build-core.mjs';
@@ -49,9 +49,15 @@ export async function build(output){
   await mkdir(output,{recursive:true});
   await writeFile(join(output,'compiler.wasm.tmp'),second);
   await rename(join(output,'compiler.wasm.tmp'),join(output,'compiler.wasm'));
-  for(const [from,to] of [['staged.mjs','bridge.mjs'],['diagnostics.mjs','diagnostics.mjs'],['browser.mjs','browser.mjs']])
+  for(const [from,to] of [['staged.mjs','bridge.mjs'],['diagnostics.mjs','diagnostics.mjs'],['browser.mjs','browser.mjs'],['bundled.mjs','bundled.mjs']])
     await cp(join(root,'runtime/selfhost',from),join(output,to));
+  const bundled={};
+  for(const file of (await readdir(join(root,'walz'),{recursive:true})).filter(file=>file.endsWith('.walz')).sort())
+    bundled['walz:/'+file.replaceAll('\\','/')]=await readFile(join(root,'walz',file),'utf8');
+  const libraryBytes=new TextEncoder().encode(JSON.stringify(bundled)+'\n');
+  await writeFile(join(output,'libraries.json'),libraryBytes);
   const report={schema:'walz-playground-selfhost-v1',binaryEquality:true,bytes:second.length,sha256:sha256(second),
+    libraries:{sha256:sha256(libraryBytes),bytes:libraryBytes.length,modules:Object.keys(bundled).length},
     stage1Sha256:sha256(first),sources,seed:seed.artifacts,
     environment:{node:process.version,v8:process.versions.v8,platform:process.platform,arch:process.arch}};
   await writeFile(join(capture,'report.json'),JSON.stringify(report,null,2)+'\n',{flag:'wx'});

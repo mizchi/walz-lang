@@ -1,7 +1,7 @@
 (module
   (@use "walz:core" (type $list) (type $result))
-  (@use "../../walz/checker/ownership.walz" (type $ownership-error))
-  (@use "../../walz/checker/ownership-graph.walz"
+  (@use "walz:checker/ownership" (type $ownership-error))
+  (@use "walz:checker/ownership-graph"
     (type $owner-graph-node)
     (type $owner-context)
     (func $owner-graph.analyze)

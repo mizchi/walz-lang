@@ -87,4 +87,4 @@ Writers retain their complete-range check before mutation. Logical view bounds
 also remain unless proved, even when the backing buffer is larger.
 
 Run `just test-byte-access` for type/contract and DataView differential checks on
-Core+JSPI and Component. Chromium checks are in `runtime/e2e/byte-access.spec.mjs`.
+Core+JSPI and Component. Chromium checks are in `e2e/runtime/byte-access.spec.mjs`.

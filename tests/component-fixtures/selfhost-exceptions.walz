@@ -1,6 +1,6 @@
 (module
   (@use "walz:core" (type $bytes) (type $list) (type $result))
-  (@use "../../walz/checker/ir.walz"
+  (@use "walz:checker/ir"
     (type $tag-ir)
     (type $try-ir)
     (type $catch-ir)
@@ -9,10 +9,10 @@
     (type $function-ir)
     (type $instruction-ir)
     (type $export-ir))
-  (@use "../../walz/parser/diagnostic.walz" (type $diagnostic))
-  (@use "../../walz/checker/checker.walz" (func $checker.validate-exceptions))
-  (@use "../../walz/checker/exceptions.walz" (func $exceptions.work))
-  (@use "../../walz/codegen/emit.walz" (func $codegen.emit))
+  (@use "walz:parser/diagnostic" (type $diagnostic))
+  (@use "walz:checker/checker" (func $checker.validate-exceptions))
+  (@use "walz:checker/exceptions" (func $exceptions.work))
+  (@use "walz:codegen/emit" (func $codegen.emit))
   (func $validate
     (export "validate")
     (param $tags $list<(ref $tag-ir)>)

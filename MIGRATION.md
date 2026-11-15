@@ -1,3 +1,16 @@
+# Compiler-bundled library names (2026-11-16)
+
+Concrete source modules shipped under `walz/` can be selected by exact,
+extensionless names such as `walz:simd/bitmap` and `walz:flatbuffers/reader`.
+`walz:core` remains the public core facade. Resolution uses compiler-embedded
+sources rather than a working-directory or project-root search; third-party
+package resolution remains undefined. Maintained application examples use named
+imports. Bootstrap compiler roots keep file imports so builds and captures use
+their explicit local source trees. Recorded benchmark/evaluation inputs and
+results retain their bytes. Fresh measurements use fresh captures.
+
+---
+
 # Watz clause keywords (2026-11-10)
 
 Watz match clauses now use `case` and `default` without `@`. Lowering retains canonical Walz's `@case`/`@default` forms and their checks. Other annotations, including `@export` and `@effect`, are unchanged.
@@ -313,3 +326,19 @@ preserve source. Shared diagnostic text retains the existing CLI messages.
 
 The current [Wasm-body size figures](docs/playground-size.md#current-selectable-compiler)
 are a fresh build, not a replacement for the earlier browser-size capture.
+
+## Consolidated browser test harness
+
+Playwright suites and their test-only fixture servers moved into `e2e/`.
+The root `playwright.config.mjs` remains the default runtime entry; specialized
+configs now live in `e2e/config/`. Existing `just` commands and scenario coverage
+are retained, including the binary-import scenario shared by runtime and
+composition. Common Chromium/worker defaults, repository-relative server working
+directories, port validation and isolated fixture serving have one implementation.
+See [browser tests](e2e/README.md) for the directory map and current commands.
+
+Dated benchmark/evaluation sources, manifests and logs retain their original
+paths and hashes. Adapt rerun commands to the new config/spec locations and
+record a new run; do not rewrite historical evidence. Dictionary-column capture
+version 3 records the browser-source relocation and includes `e2e/` in its source
+manifest. Workloads, timing definitions and existing version 2 captures are unchanged.

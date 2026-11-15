@@ -25,6 +25,8 @@ cargo install --git https://github.com/mizchi/walz-lang --locked --bin walz
 
 High-level data abstractions align with WASI 0.3's `option`, `result`, `future` and `stream`, to ease interoperation through WIT. These types are explicitly imported from `walz:core`, which provides built-in data types and portable operations. OS services and I/O come from explicit host imports. See [runtime support](docs/runtime.md).
 
+Compiler-bundled libraries use location-independent names such as `walz:simd/bitmap` and `walz:flatbuffers/reader`. Local modules use `./` or `../` paths. Third-party package resolution is not defined yet. See [static modules](docs/static-modules.md).
+
 The compiler produces Core Wasm, Core Wasm + JSPI, and WebAssembly components. CLI, LSP, Vite ESM integration and a TS7 Content Mapper are available.
 
 Walz S-expressions are the default source and printed form. `walz print file.walz` prints Walz; `walz print --format watz file.walz` selects an optional [Watz view](docs/review-syntax.md) for human review.

@@ -1,11 +1,11 @@
 (module
   (@use "walz:core" (type $bytes) (type $result) (type $list))
-  (@use "../walz/parser/parser.walz"
+  (@use "walz:parser/parser"
     (type $diagnostic)
     (func $parser.parse)
     (func $syntax.roots))
-  (@use "../walz/codegen/compiler.walz" (func $compiler.compile))
-  (@use "../walz/codegen/encoding.walz"
+  (@use "walz:codegen/compiler" (func $compiler.compile))
+  (@use "walz:codegen/encoding"
     (func $encoding.s32)
     (func $encoding.u32)
     (func $encoding.write-u32))
@@ -13,7 +13,7 @@
     (func $bytes-builder.new)
     (func $bytes-builder.byte)
     (func $bytes-builder.finish))
-  (@use "../walz/core/bytes.walz" (func $bytes.equal))
+  (@use "walz:core/bytes" (func $bytes.equal))
   (@test "parse nested comments and immutable syntax roots"
     (@match (call $parser.parse (@string.bytes "(; a (; b ;) ;) (module)"))
       (@case err ($e) 0)
@@ -63,13 +63,13 @@
       (call $bytes.equal
         (call $encoding.s32 -2147483648)
         (@bytes.new 128 128 128 128 120))))
-  (@use "../walz/checker/checker.walz" (func $checker.validate))
-  (@use "../walz/checker/ir.walz"
+  (@use "walz:checker/checker" (func $checker.validate))
+  (@use "walz:checker/ir"
     (type $function-ir)
     (type $instruction-ir)
     (type $export-ir))
-  (@use "../walz/codegen/compiler.walz" (func $compiler.check))
-  (@use "../walz/codegen/encoding.walz" (func $encoding.s64))
+  (@use "walz:codegen/compiler" (func $compiler.check))
+  (@use "walz:codegen/encoding" (func $encoding.s64))
   (@test "checker rejects a known i32 value after unreachable in an i64 function"
     (@match
       (call $checker.validate (@list.new (ref $function-ir) (struct.new $function-ir (@list.new i32) (@list.new i32) 126 (@list.new (ref $instruction-ir) (struct.new $instruction-ir 0 (i64.const 0) 0 0) (struct.new $instruction-ir 65 (i64.const 1) 0 0)) 0 0)) (@list.new (ref $export-ir)))

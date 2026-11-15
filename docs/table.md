@@ -274,7 +274,7 @@ Binaryen postprocessing separately; it does not change the regular build.
 
 ```sh
 just test-table
-pnpm exec playwright test runtime/e2e/table.spec.mjs
+pnpm exec playwright test e2e/runtime/table.spec.mjs
 ```
 
 The tests compare complete results with official Arquero 8.0.3, exercise the

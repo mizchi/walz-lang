@@ -58,13 +58,14 @@
   "scripts": {
     "playground:build": "node tools/build-playground.mjs",
     "playground": "node tools/serve-playground.mjs",
-    "test:playground": "playwright test --config playwright.playground.config.mjs",
+    "test:playground": "playwright test --config e2e/config/playground.config.mjs",
     "test": "node --test --test-force-exit runtime/*.test.mjs",
     "test:e2e": "playwright test",
     "build:component": "node runtime/build.mjs",
     "test:vite": "node --test vite/*.test.mjs",
     "test:content-mapper": "node --test content-mapper/*.test.mjs",
     "dev:vite": "vite --config examples/vite/vite.config.mjs",
-    "build:vite": "vite build --config examples/vite/vite.config.mjs"
+    "build:vite": "vite build --config examples/vite/vite.config.mjs",
+    "test:e2e:harness": "node --test e2e/support/*.test.mjs"
   }
 }

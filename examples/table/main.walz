@@ -1,7 +1,7 @@
 (module
   (@use "walz:core" (type $string) (type $list))
-  (@use "../../walz/table/value.walz" (type $cell) (func $cell.new) (func $cell.number))
-  (@use "../../walz/table/engine.walz" (type $column) (type $expr)
+  (@use "walz:table/value" (type $cell) (func $cell.new) (func $cell.number))
+  (@use "walz:table/engine" (type $column) (type $expr)
     (func $column.new) (func $table.new) (func $table.filter) (func $table.rollup) (func $table.get)
     (func $expr.column) (func $expr.number) (func $expr.ge) (func $expr.lt) (func $expr.and) (func $expr.sum))
   (func $main (export "main") (result i32) (@effect reads writes allocates)

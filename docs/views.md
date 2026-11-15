@@ -128,8 +128,8 @@ The validator and its lowering remain compiler TCB, without a new semantic proof
 
 Run `just test-utf8-views` for contract/GC tests and strict-decoder comparisons.
 `just test-views` also covers validated views across suspension, rejection, and
-cancellation. Browser checks are in `runtime/e2e/utf8-views.spec.mjs` and
-`runtime/js-native-e2e/utf8-views.spec.mjs`.
+cancellation. Browser checks are in `e2e/runtime/utf8-views.spec.mjs` and
+`e2e/js-native/utf8-views.spec.mjs`.
 
 <a id="任意のgc配列を共有するarray-view"></a>
 

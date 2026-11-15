@@ -218,7 +218,7 @@ have not been measured by this suite.
 
 ```sh
 just test-dictionary-column
-pnpm exec playwright test runtime/e2e/dictionary-column.spec.mjs
+pnpm exec playwright test e2e/runtime/dictionary-column.spec.mjs
 ```
 
 Native tests exercise first-occurrence IDs, zero IDs, UTF-8 equality, empty and

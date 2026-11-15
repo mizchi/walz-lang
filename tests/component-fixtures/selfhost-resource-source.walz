@@ -1,7 +1,7 @@
 (module
   (@use "walz:core" (type $bytes) (type $list) (type $result))
-  (@use "../../walz/frontend/tree.walz" (type $project-error) (type $source-file))
-  (@use "../../walz/frontend/resource-source.walz"
+  (@use "walz:frontend/tree" (type $project-error) (type $source-file))
+  (@use "walz:frontend/resource-source"
     (type $resource-binding)
     (type $resource-source-report)
     (type $resource-host-contract)
@@ -28,7 +28,7 @@
     (@match (call $resource-source.check-hosts $source $policies $contracts)
       (@case ok ($proof) (@result.ok (call $resource-source.report $proof)))
       (@case err ($e) (@result.err $e))))
-  (@use "../../walz/frontend/resource-project.walz"
+  (@use "walz:frontend/resource-project"
     (func $resource-project.check)
     (func $resource-project.check-hosts))
   (func $check-project

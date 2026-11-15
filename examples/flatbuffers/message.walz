@@ -1,11 +1,11 @@
 (module
   (@use "walz:core" (type $bytes) (type $string) (type $list) (type $option) (type $result)
     (func $bytes-view.to-bytes))
-  (@use "../../walz/flatbuffers/reader.walz" (type $fb.table) (tag $fb.invalid)
+  (@use "walz:flatbuffers/reader" (type $fb.table) (tag $fb.invalid)
     (func $fb.root) (func $fb.table-at) (func $fb.target) (func $fb.bits)
     (func $fb.i32) (func $fb.i64) (func $fb.f64) (func $fb.string)
     (func $fb.vector) (func $fb.vector.bytes) (func $fb.i32s))
-  (@use "../../walz/flatbuffers/builder.walz" (type $fb.builder) (func $fb.builder.new)
+  (@use "walz:flatbuffers/builder" (type $fb.builder) (func $fb.builder.new)
     (func $fb.builder.string) (func $fb.builder.bytes) (func $fb.builder.i32s)
     (func $fb.builder.start) (func $fb.builder.bits-field) (func $fb.builder.offset-field)
     (func $fb.builder.end) (func $fb.builder.finish))

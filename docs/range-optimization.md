@@ -71,7 +71,7 @@ dependent. `CompileOptions { optimize: false }` disables typed-IR simplification
 
 ```sh
 just test-range-optimization
-pnpm exec playwright test runtime/e2e/range-optimization.spec.mjs
+pnpm exec playwright test e2e/runtime/range-optimization.spec.mjs
 cargo run --locked -- run examples/range-scan.walz
 ```
 

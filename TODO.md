@@ -309,7 +309,7 @@ See the [table guide](docs/table.md) for the current compatibility boundary and
 
 Keep new surface syntax small. Prefer core APIs and explicit typed IR operations over codec-specific instructions. See the [FlatBuffers release plan](walz/flatbuffers/TODO.md) for ABI/runtime work.
 
-Step 1 is documented in [fixed-width byte access](docs/byte-access.md) and reused by the FlatBuffers reader/builder. Run `just test-byte-access`; Chromium coverage is in `runtime/e2e/byte-access.spec.mjs`. Workspace tests, `just check`, both JS backends, and eight Chromium byte-access/FlatBuffers checks passed.
+Step 1 is documented in [fixed-width byte access](docs/byte-access.md) and reused by the FlatBuffers reader/builder. Run `just test-byte-access`; Chromium coverage is in `e2e/runtime/byte-access.spec.mjs`. Workspace tests, `just check`, both JS backends, and eight Chromium byte-access/FlatBuffers checks passed.
 
 Step 2 adds `$string-view.from-bytes-view`, `$bytes-view.is-utf8` / `to-string`, and optional ranges for `@bytes.is-utf8` / `@string.from-bytes`. The shared validator never reads outside the selected range; invalid UTF-8 returns none/0, malformed ranges trap, and copying follows successful validation. FlatBuffers uses range decoding. See [views](docs/views.md#validate-a-byte-range-as-a-string-view). Re-run `just test-utf8-views` and `just test-views`; GC identity/reclamation, suspension/rejection/cancellation, strict-decoder comparisons on four JS modes, workspace tests, `just check`, 23 Node cases, and 20 Chromium cases passed.
 

@@ -1,11 +1,11 @@
 (module
   (@use "walz:core" (type $list))
-  (@use "../../walz/simd/bitmap.walz" (type $bitmap)
+  (@use "walz:simd/bitmap" (type $bitmap)
     (func $bitmap.empty) (func $bitmap.full) (func $bitmap.from-words)
     (func $bitmap.len) (func $bitmap.word-len) (func $bitmap.word) (func $bitmap.get)
     (func $bitmap.count) (func $bitmap.not) (func $bitmap.and) (func $bitmap.or)
     (func $bitmap.xor) (func $bitmap.and-not) (func $bitmap.intersection-count) (func $bitmap.intersects))
-  (@use "../../walz/simd/i32-column.walz" (type $i32-column) (func $i32-column.from-list)
+  (@use "walz:simd/i32-column" (type $i32-column) (func $i32-column.from-list)
     (func $i32-column.len) (func $i32-column.get) (func $i32-column.eq) (func $i32-column.between)
     (func $i32-column.count-eq) (func $i32-column.count-between)
     (func $i32-column.sum) (func $i32-column.sum-where))

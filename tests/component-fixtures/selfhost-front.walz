@@ -1,10 +1,10 @@
 (module
   (@use "walz:core" (type $bytes) (type $list) (type $result))
-  (@use "../../walz/frontend/tree.walz"
+  (@use "walz:frontend/tree"
     (type $source-file)
     (type $project-error)
     (type $rendered))
-  (@use "../../walz/frontend/frontend.walz" (func $frontend.expand))
+  (@use "walz:frontend/frontend" (func $frontend.expand))
   (func $expand
     (export "expand")
     (param $files $list<(ref $source-file)>)
@@ -14,8 +14,8 @@
       (@case err ($e) (@result.err $e))
       (@case ok ($r) (@result.ok (struct.get $rendered $bytes $r))))
   )
-  (@use "../../walz/frontend/modules.walz" (func $modules.link) (func $linked.tree))
-  (@use "../../walz/frontend/tree.walz" (func $tree.render))
+  (@use "walz:frontend/modules" (func $modules.link) (func $linked.tree))
+  (@use "walz:frontend/tree" (func $tree.render))
   (func $link
     (export "link")
     (param $files $list<(ref $source-file)>)

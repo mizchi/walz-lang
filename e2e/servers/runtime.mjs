@@ -1,20 +1,21 @@
-import { createServer } from "node:http";
+import {createFixtureServer} from '../support/server.mjs';
+import {testPort} from '../support/environment.mjs';
 import { readFile, copyFile, mkdir, writeFile, rm } from "node:fs/promises";
-import { resolve, join, extname } from "node:path";
-import {buildNative} from "./build-native.mjs";
-import {build as buildSuccinct} from './succinct/build.mjs';
-import {buildWasmUse} from './testing/wasm-use.mjs';
-import { build } from "./build.mjs";
-import { build as buildCore } from "./build-core.mjs";
-import { bundle } from "./flatbuffers-size.mjs";
-import { build as buildTable } from "./table/build.mjs";
+import { resolve, join } from "node:path";
+import {buildNative} from "../../runtime/build-native.mjs";
+import {build as buildSuccinct} from '../../runtime/succinct/build.mjs';
+import {buildWasmUse} from '../../runtime/testing/wasm-use.mjs';
+import { build } from "../../runtime/build.mjs";
+import { build as buildCore } from "../../runtime/build-core.mjs";
+import { bundle } from "../../runtime/flatbuffers-size.mjs";
+import { build as buildTable } from "../../runtime/table/build.mjs";
 import {execFile as execFileCallback} from 'node:child_process';
 import {promisify} from 'node:util';
-const directory = resolve("target/browser-tests");
+const directory = resolve(process.env.WALZ_RUNTIME_TEST_ROOT ?? "target/browser-tests");
 await mkdir(directory, { recursive: true });
 await mkdir(join(directory,'workers'),{recursive:true});
-for(const name of ['host.mjs','agent.mjs'])await copyFile(new URL('./workers/'+name,import.meta.url),join(directory,'workers',name));
-for(const name of ['worker-driver.mjs','worker-walz-driver.mjs'])await copyFile(new URL('./testing/'+name,import.meta.url),join(directory,'workers',name));
+for(const name of ['host.mjs','agent.mjs'])await copyFile(new URL('../../runtime/workers/'+name,import.meta.url),join(directory,'workers',name));
+for(const name of ['worker-driver.mjs','worker-walz-driver.mjs'])await copyFile(new URL('../../runtime/testing/'+name,import.meta.url),join(directory,'workers',name));
 const wasiSource=join(directory,'wasi-source');await mkdir(wasiSource,{recursive:true});
 for(const name of ['main.walz','batch.walz','filesystem.wit','policy.json'])await copyFile('examples/wasi-files/'+name,join(wasiSource,name));
 await rm(join(wasiSource,'generated'),{recursive:true,force:true});
@@ -97,36 +98,8 @@ await Promise.all(Array.from({length:2},async()=>{
   }
 }));
 await copyFile(
-  new URL("./text-io.mjs", import.meta.url),
+  new URL("../../runtime/text-io.mjs", import.meta.url),
   join(directory, "text-io.mjs"),
 );
-createServer(async (request, response) => {
-  response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
-  response.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
-  const pathname = new URL(request.url, "http://127.0.0.1").pathname;
-  if (["/", "/component/", "/core/"].includes(pathname)) {
-    response.writeHead(200, { "content-type": "text/html" });
-    response.end("<!doctype html><title>walz JSPI integration</title>");
-    return;
-  }
-  const file = resolve(directory, `.${decodeURIComponent(pathname)}`);
-  if (!file.startsWith(directory + "/")) {
-    response.writeHead(403);
-    response.end();
-    return;
-  }
-  try {
-    const bytes = await readFile(file);
-    const type =
-      extname(file) === ".wasm"
-        ? "application/wasm"
-        : [".js", ".mjs"].includes(extname(file))
-          ? "text/javascript"
-          : "application/octet-stream";
-    response.writeHead(200, { "content-type": type });
-    response.end(bytes);
-  } catch {
-    response.writeHead(404);
-    response.end();
-  }
-}).listen(41739, "127.0.0.1");
+createFixtureServer({root:directory, title:'Walz JSPI integration', htmlPaths:['/', '/core/', '/component/']})
+  .listen(testPort('WALZ_RUNTIME_TEST_PORT', 41739), '127.0.0.1');

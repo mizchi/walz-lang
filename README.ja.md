@@ -25,6 +25,8 @@ cargo install --git https://github.com/mizchi/walz-lang --locked --bin walz
 
 高水準のデータ抽象はWASI 0.3の`option`・`result`・`future`・`stream`に合わせ、WITで相互運用しやすい形にそろえます。これらの型は、組み込みデータ型とポータブルな操作を提供する`walz:core`から明示的に取り込みます。OSの機能やI/Oは明示的なホストimportから受け取ります。[ランタイムの対応範囲](docs/runtime.md)を参照してください。
 
+同梱ライブラリは `walz:simd/bitmap`・`walz:flatbuffers/reader` のように配置に依存しない名前で参照できます。ローカルモジュールは `./`・`../` の相対パスを使います。サードパーティのパッケージ解決は未定義です。[静的モジュール](docs/static-modules.md)を参照してください。
+
 Core Wasm・Core＋JSPI・WebAssembly Componentへ出力できます。CLI・LSP・ViteのESM連携・TS7 Content Mapperを用意しています。
 
 ソースも印字も、基本形式はWalzのS式です。`walz print file.walz`はWalzを出力し、`walz print --format watz file.walz`で人間のレビュー向けの[Watz表示](docs/review-syntax.md)を選べます。

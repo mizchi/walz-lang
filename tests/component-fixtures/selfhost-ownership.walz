@@ -1,6 +1,6 @@
 (module
   (@use "walz:core" (type $list) (type $result))
-  (@use "../../walz/checker/ownership.walz"
+  (@use "walz:checker/ownership"
     (type $ownership-node) (type $ownership-error) (func $ownership.validate))
   (func $validate (export "validate")
     (param $nodes $list<(ref $ownership-node)>) (param $root i32)

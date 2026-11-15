@@ -4,14 +4,14 @@
     (type $tuple)
     (type $result)
     (type $string))
-  (@use "../../walz/core/json-value.walz"
+  (@use "walz:core/json-value"
     (type $json-value)
     (func $json.parse) (func $json.stringify)
     (func $json.get) (func $json.at))
-  (@use "../../walz/core/json-value.walz" (func $json.null) (func $json.array)
+  (@use "walz:core/json-value" (func $json.null) (func $json.array)
     (func $json.prepend) (func $json.from-string) (func $json.number)
     (func $json.object) (func $json.set))
-  (@use "../../walz/core/json.walz" (func $json.object-builder.new) (func $json.object-builder.number)
+  (@use "walz:core/json" (func $json.object-builder.new) (func $json.object-builder.number)
     (func $json.object-builder.null) (func $json.object-builder.value) (func $json.object-builder.finish))
   (func $constructed (export "constructed") (result (@inst $result $string i32)) (@effect reads writes allocates)
     (@result.let ($number) (call $json.number (@string.lit "1.25e2"))

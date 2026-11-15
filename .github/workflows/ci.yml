@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [compiler, runtime, browser]
+        suite: [compiler, examples, runtime, browser]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,7 +41,7 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target/debug
+            ${{ matrix.suite == 'examples' && 'target/release' || 'target/debug' }}
           key: rust-${{ runner.os }}-1.99-${{ matrix.suite }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             rust-${{ runner.os }}-1.99-${{ matrix.suite }}-
@@ -71,8 +71,11 @@ jobs:
           for seed in 137 2026; do
             WALZ_FUZZ_SEED="$seed" cargo test --locked --test differential
           done
+      - name: Recursive example checks and catalog execution
+        if: matrix.suite == 'examples'
+        run: just test-examples
       - name: Dependencies
-        if: matrix.suite != 'compiler'
+        if: matrix.suite == 'runtime' || matrix.suite == 'browser'
         run: pnpm install --frozen-lockfile
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: matrix.suite == 'runtime'

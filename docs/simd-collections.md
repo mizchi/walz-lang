@@ -160,7 +160,7 @@ api.countMany(Int32Array.of(10, 20, 22, 70),
 
 ```sh
 just test-simd-collections
-pnpm exec playwright test runtime/e2e/simd-collections.spec.mjs
+pnpm exec playwright test e2e/runtime/simd-collections.spec.mjs
 just bench-simd-collections target/simd-collections-bench/new-run
 ```
 

@@ -54,6 +54,6 @@ WIT / Component value types and the [WebAssembly JavaScript API](https://webasse
 
 The typed core covers regular SIMD **non-memory instructions**. Linear-memory `v128.load` / `store` / load/store lane and Relaxed SIMD use the existing standard WAT path. Analysis on that path is `opaque` and does not guarantee typed-core effect/ownership contracts. Mixing unsupported instructions cannot bypass contract checks.
 
-See the [minimal example](../examples/simd.walz) and [ABI/async example](../tests/component-fixtures/simd.walz). Rerun checks with `just test-simd` and browser checks with `pnpm exec playwright test runtime/e2e/simd.spec.mjs`.
+See the [minimal example](../examples/simd.walz) and [ABI/async example](../tests/component-fixtures/simd.walz). Rerun checks with `just test-simd` and browser checks with `pnpm exec playwright test e2e/runtime/simd.spec.mjs`.
 
 For bulk-operation implementations and comparisons against JS and jsimd, see [SIMD kernels and measurements](simd-kernels.md).

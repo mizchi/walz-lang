@@ -3,7 +3,7 @@
     (func $list.map))
   (@use "./message.walz" (type $Bool) (type $Child) (type $Message)
     (func $message.encode) (func $message.decode))
-  (@use "../../walz/flatbuffers/reader.walz" (tag $fb.invalid)
+  (@use "walz:flatbuffers/reader" (tag $fb.invalid)
     (func $fb.root) (func $fb.table-at) (func $fb.target) (func $fb.bits)
     (func $fb.i32) (func $fb.i64) (func $fb.f64) (func $fb.string)
     (func $fb.vector) (func $fb.vector.len) (func $fb.vector.sum-i32))

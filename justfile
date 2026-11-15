@@ -22,7 +22,7 @@ test-composition:
     node --expose-gc --test runtime/composition.test.mjs runtime/composition-resources.test.mjs runtime/composition-generics.test.mjs runtime/composition-queries.test.mjs runtime/composition-arguments.test.mjs runtime/jco-native-results.test.mjs runtime/native-async.test.mjs runtime/wit-world.test.mjs
 
 test-composition-e2e:
-    pnpm exec playwright test --config playwright.composition.config.mjs
+    pnpm exec playwright test --config e2e/config/composition.config.mjs
 
 test-install:
     node tools/test-installed-cli.mjs
@@ -36,7 +36,7 @@ playground: playground-build
 test-playground: playground-build
     node --test playground/samples.test.mjs playground/selfhost-compiler.test.mjs playground/worker-client.test.mjs
     cargo test --locked -p walz-web
-    pnpm exec playwright test --config playwright.playground.config.mjs
+    pnpm exec playwright test --config e2e/config/playground.config.mjs
 
 build-playground-selfhost output="target/playground/selfhost":
     node tools/build-playground-selfhost.mjs {{quote(output)}}
@@ -262,7 +262,7 @@ test-selfhost-gc:
     node --expose-gc --test runtime/selfhost-gc.test.mjs
 
 test-selfhost-e2e:
-    pnpm exec playwright test --config playwright.selfhost.config.mjs
+    pnpm exec playwright test --config e2e/config/selfhost.config.mjs
 
 capture-selfhost output:
     node runtime/selfhost-bench/capture.mjs {{quote(output)}}
@@ -496,7 +496,7 @@ test-js-native:
     node --expose-gc --test runtime/js-native.test.mjs
 
 test-js-native-e2e:
-    pnpm exec playwright test --config playwright.js-native.config.mjs
+    pnpm exec playwright test --config e2e/config/js-native.config.mjs
 
 js-native-capture output="target/js-native-bench/capture":
     node runtime/js-native-bench.mjs capture {{quote(output)}}
@@ -548,6 +548,12 @@ test-modules:
     cargo test --locked --test modules --test static_imports --test dce
     node --test runtime/modules.test.mjs
 
+test-bundled-modules:
+    cargo test --locked --lib standard::performance_contracts
+    cargo test --locked --test bundled_modules --test standard --test modules --test inspection
+    cargo test --locked -p walz-web --test api
+    node --test runtime/selfhost-bundled.test.mjs playground/selfhost-compiler.test.mjs
+
 fuzz seed="42" cases="64":
     WALZ_FUZZ_SEED={{quote(seed)}} WALZ_FUZZ_CASES={{quote(cases)}} cargo test --locked --test differential
 
@@ -584,7 +590,10 @@ run-js output="target/event-loop" export="main" arg="1":
 test-js:
     pnpm test
 
-test-e2e:
+test-e2e-harness:
+    node --test e2e/support/*.test.mjs
+
+test-e2e: test-e2e-harness
     pnpm exec playwright test
 
 test:
@@ -648,6 +657,12 @@ wit-check:
 
 samples:
     cargo test --locked --test cli runs_all_gc_examples -- --nocapture
+
+# Check every maintained source recursively, then build and run catalog cases.
+# Release mode keeps the larger table example's region analysis practical in CI.
+test-examples:
+    cargo test --release --locked --test examples_tree --test examples --test cli -- --nocapture
+    cargo run --release --locked --quiet -- test examples --timeout-ms 30000
 
 probes:
     cargo test --locked --test examples capability_probes_record_reproducible_language_limits -- --nocapture
@@ -757,14 +772,14 @@ test-json-bench:
 test-threads:
     cargo test --locked --test threads
     node --test runtime/threads.test.mjs
-    pnpm exec playwright test runtime/e2e/threads.spec.mjs
+    pnpm exec playwright test e2e/runtime/threads.spec.mjs
 
 # Conditional race-freedom certificates and their independent trace kernel.
 test-atomic-cells:
     lean +v4.34.1 proof/AtomicCells.lean
     cargo test --locked --test race_free
     node --test runtime/atomic-cells.test.mjs
-    pnpm exec playwright test runtime/e2e/atomic-cells.spec.mjs
+    pnpm exec playwright test e2e/runtime/atomic-cells.spec.mjs
 
 # First generate the example WIT bindings as documented in examples/wasi-files.
 bench-stream-file input samples="5":
@@ -790,15 +805,15 @@ test-native-worlds:
     cargo test --locked --test native_async --test native_resources --test native_borrows --test wit_world --test wit_bindings
     cargo build --locked --bin walz
     node --expose-gc --test runtime/native-async.test.mjs runtime/native-resources.test.mjs runtime/native-borrows.test.mjs runtime/jco-native-borrows.test.mjs
-    pnpm exec playwright test runtime/e2e/native-world.spec.mjs
-    pnpm exec playwright test --config playwright.native-borrows.config.mjs
+    pnpm exec playwright test e2e/runtime/native-world.spec.mjs
+    pnpm exec playwright test --config e2e/config/native-borrows.config.mjs
 
 test-native-borrows:
     cargo test --locked --test native_borrows --test native_resources --test resources
     node --expose-gc --test runtime/native-borrows.test.mjs runtime/jco-native-borrows.test.mjs
 
 test-native-borrows-e2e:
-    pnpm exec playwright test --config playwright.native-borrows.config.mjs
+    pnpm exec playwright test --config e2e/config/native-borrows.config.mjs
 
 # End-to-end developer workflows; records observed failures as well as successes.
 eval-usability id:
@@ -813,24 +828,24 @@ test-value-sugar:
     cargo test --locked --test string_sugar --test option_result --test expression_sugar --test struct_construction
     cargo build --locked --bin walz
     node --expose-gc --test runtime/option-result.test.mjs
-    pnpm exec playwright test runtime/e2e/option-result.spec.mjs
+    pnpm exec playwright test e2e/runtime/option-result.spec.mjs
 
 # Checked list traversal, field destructuring, and non-atomic field updates.
 test-high-level:
     cargo test --locked --test high_level --test lsp --test struct_construction --test readable_syntax
     cargo build --locked --bin walz
     node --expose-gc --test runtime/high-level.test.mjs
-    pnpm exec playwright test runtime/e2e/high-level.spec.mjs
+    pnpm exec playwright test e2e/runtime/high-level.spec.mjs
 
 # Succinct indexes, conditional readonly certificates, and joined Worker queries.
 test-succinct:
     cargo test --locked --test readonly_regions --test race_free
     node --expose-gc --test runtime/succinct.test.mjs runtime/succinct-pool.test.mjs runtime/readonly-regions.test.mjs runtime/workers.test.mjs
-    pnpm exec playwright test runtime/e2e/succinct.spec.mjs runtime/e2e/workers.spec.mjs
+    pnpm exec playwright test e2e/runtime/succinct.spec.mjs e2e/runtime/workers.spec.mjs
 
 test-workers:
     node --expose-gc --test runtime/workers.test.mjs runtime/succinct-pool.test.mjs
-    pnpm exec playwright test runtime/e2e/workers.spec.mjs
+    pnpm exec playwright test e2e/runtime/workers.spec.mjs
 
 succinct-build output="target/succinct/library" backend="core":
     node runtime/succinct/build.mjs {{quote(output)}} {{quote(backend)}}
@@ -843,13 +858,13 @@ test-wasm-use:
     cargo test --locked --lib wit_bindgen::projection_limits
     cargo test --locked --test wasm_use --test static_imports --test modules
     node --expose-gc --test runtime/wasm-use.test.mjs
-    pnpm exec playwright test --config playwright.composition.config.mjs wasm-use.spec.mjs
+    pnpm exec playwright test --config e2e/config/composition.config.mjs wasm-use.spec.mjs
 
 # Hygienic syntax objects, inferred type queries, static imports and editor scopes.
 test-user-macros:
     cargo test --locked --test user_macros --test user_macros_lsp --test lsp --test inspection --test generics --test static_imports --test modules --test surface
     node --expose-gc --test runtime/user-macros.test.mjs
-    pnpm exec playwright test runtime/e2e/user-macros.spec.mjs
+    pnpm exec playwright test e2e/runtime/user-macros.spec.mjs
 
 expand-macros file="examples/user-macros/main.walz":
     cargo run --locked --quiet -- macro-expand {{quote(file)}}
@@ -904,7 +919,7 @@ test-vite:
     cargo build --locked --bin walz
     cargo test --locked --test esm_metadata
     node --test vite/*.test.mjs
-    pnpm exec playwright test --config playwright.vite.config.mjs
+    pnpm exec playwright test --config e2e/config/vite.config.mjs
 
 vite:
     cargo build --locked --bin walz

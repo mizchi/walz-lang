@@ -76,5 +76,5 @@ values. For portable JS calls, use `Number(BigInt.asIntN(32, value))` or
 Run `just test-checked-integers` for type/effect/DCE checks, Wasmtime boundary cases
 with optimization on/off, and unbounded BigInt comparisons on both portable JS
 backends and both experimental native modes. Browser coverage is in
-`runtime/e2e/checked-integers.spec.mjs`. The existing independent ownership gate
+`e2e/runtime/checked-integers.spec.mjs`. The existing independent ownership gate
 is retained; no new universal arithmetic proof is claimed.

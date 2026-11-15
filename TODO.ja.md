@@ -213,7 +213,7 @@ INと範囲の行クエリは、選択・昇順の行ID列挙・正確な合計�
 
 構文の追加は小さく保ち、codec 固有命令より core API と型付き IR を優先する。ABI/runtime は [FlatBuffers の公開計画](walz/flatbuffers/TODO.md) を参照。
 
-1 の仕様は[固定幅アクセス](docs/byte-access.md)に記載し、FlatBuffers の reader/builder でも使用する。`just test-byte-access` で再検査でき、Chromium は `runtime/e2e/byte-access.spec.mjs` に収録。workspace テスト、`just check`、両 JS backend、bytes/FlatBuffers の Chromium 8件が成功。
+1 の仕様は[固定幅アクセス](docs/byte-access.md)に記載し、FlatBuffers の reader/builder でも使用する。`just test-byte-access` で再検査でき、Chromium は `e2e/runtime/byte-access.spec.mjs` に収録。workspace テスト、`just check`、両 JS backend、bytes/FlatBuffers の Chromium 8件が成功。
 
 2 は `$string-view.from-bytes-view`、`$bytes-view.is-utf8` / `to-string`、`@bytes.is-utf8` / `@string.from-bytes` の範囲指定を追加。共通 validator は選択範囲だけを読み、不正 UTF-8 は none/0、範囲外は trap。検証成功後にコピーする。FlatBuffers も範囲付き decode を使用。[view の規約](docs/views.md#validate-a-byte-range-as-a-string-view)を参照。`just test-utf8-views` と `just test-views` で再検査できる。GC 同一性・解放、suspend/reject/cancel、4方式での厳密な decoder との比較、workspace テスト、`just check`、Node 23件、Chromium 20件が成功。
 

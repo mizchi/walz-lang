@@ -1,6 +1,6 @@
 (module
   (@use "walz:core" (type $string))
-  (@use "../../../walz/core/text.walz" (func $string.u64))
+  (@use "walz:core/text" (func $string.u64))
   (@export (func $text))
   (func $text
     (param $n i64)

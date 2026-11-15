@@ -1,9 +1,9 @@
 (module
   (@use "walz:core" (type $bytes))
-  (@use "../walz/flatbuffers/builder.walz" (func $fb.builder.new)
+  (@use "walz:flatbuffers/builder" (func $fb.builder.new)
     (func $fb.builder.start) (func $fb.builder.bits-field) (func $fb.builder.end)
     (func $fb.builder.finish))
-  (@use "../walz/flatbuffers/reader.walz" (func $fb.root) (func $fb.bits)
+  (@use "walz:flatbuffers/reader" (func $fb.root) (func $fb.bits)
     (func $fb.vector) (func $fb.vector.sum-i32) (tag $fb.invalid))
 
   (@test "FlatBuffers preserves 8/16/32/64-bit scalar patterns and float32 without an identifier"

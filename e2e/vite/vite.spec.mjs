@@ -1,5 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {readFile,writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {repositoryRoot} from '../support/environment.mjs';
 
 test('named ESM imports and factories run rich values from a nested base URL', async ({page}, info) => {
   const errors = [], wasm = [];
@@ -24,7 +26,7 @@ test('named ESM imports and factories run rich values from a nested base URL', a
 
 test('dependency edits reload the dev page and compiler errors recover', async ({page}, info) => {
   test.skip(info.project.name !== 'dev', 'development file watching');
-  const helper = 'target/vite-e2e/dev/helper.walz';
+  const helper = resolve(repositoryRoot, process.env.WALZ_VITE_TEST_ROOT ?? 'target/vite-e2e', 'dev/helper.walz');
   const original = await readFile(helper,'utf8');
   try {
     await page.goto('./'); await expect(page.locator('#answer')).toHaveText('42');

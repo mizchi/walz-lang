@@ -5,22 +5,22 @@
     (type $option)
     (type $tuple)
     (type $string))
-  (@use "../../walz/core/bytes.walz"
+  (@use "walz:core/bytes"
     (func $bytes.find)
     (func $bytes.find-byte)
     (func $bytes.parse-u64))
-  (@use "../../walz/core/builder.walz"
+  (@use "walz:core/builder"
     (func $string-builder.finish)
     (func $string-builder.new)
     (func $string-builder.text))
-  (@use "../../walz/core/json.walz"
+  (@use "walz:core/json"
     (func $json.object-builder.boolean)
     (func $json.object-builder.finish)
     (func $json.object-builder.new)
     (func $json.object-builder.s64)
     (func $json.object-builder.string)
     (func $json.object-builder.u64))
-  (@use "../../walz/core/text.walz"
+  (@use "walz:core/text"
     (func $string.concat)
     (func $string.find)
     (func $string.parse-s64)

@@ -2,7 +2,7 @@
   (@use "walz:core" (func $json.stringify) (func $json.from-string))
   (@use "walz:core"
     (type $string))
-  (@use "../walz/core/text.walz"
+  (@use "walz:core/text"
     (func $string.concat)
     (func $string.s64)
     (func $string.u64))

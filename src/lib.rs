@@ -9,6 +9,7 @@ mod binary;
 pub mod bindings;
 mod bounds;
 mod buffers;
+pub mod bundled;
 mod byte_access;
 pub mod code_sharing;
 pub mod component;
@@ -53,7 +54,6 @@ mod sexpr;
 mod simd;
 pub mod source;
 mod standard;
-#[cfg(test)]
 mod standard_catalogue;
 mod standard_sources;
 mod syntax;

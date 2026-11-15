@@ -2,6 +2,15 @@
 
 # Browser playground
 
+Compiler-bundled libraries use the same names as the CLI, for example
+`(@use "walz:simd/bitmap" (func $bitmap.full) (func $bitmap.count))`.
+The Rust Wasm compiler embeds the source catalogue. The selfhost compiler loads
+its matching `selfhost/libraries.json` lazily when a concrete bundled module is
+first used, verifies its build hash, and passes only required dependencies to
+the guest. It retains the selfhost language subset; naming a SIMD module does
+not add SIMD code generation to that backend. Local/third-party file fetching
+is not provided by the single-source Playground.
+
 Offers the Rust/Wasm compiler and a smaller compiler self-built in Walz for
 editing, compilation and execution in the browser. The Compiler menu selects
 one engine; only the selected compiler's resources load. Use `?compiler=selfhost`
@@ -181,7 +190,7 @@ just test-playground
 Rust adapter tests compare native WAT, GC extensions, optimized/unoptimized output, and diagnostics against the existing API.
 Comparisons with native Core＋JSPI generation run the ownership kernel, so the checking environment also needs `lean +v4.34.1`. Pages CI prepares pinned tools through the existing `ci/install-tools.py`. Running the published Wasm compiler does not require Lean.
 `playground/samples.test.mjs` checks feature coverage and description/expectation metadata.
-`playground/tests/samples.spec.mjs` compiles every sample in the browser, comparing execution values, missing host imports, and intended diagnostics.
+`e2e/playground/samples.spec.mjs` compiles every sample in the browser, comparing execution values, missing host imports, and intended diagnostics.
 Playwright checks Wasm compiler loading, GC samples, execution/saving, diagnostics and recovery,
 infinite-loop timeout/stop, Lean rejection, traps, missing host imports, and narrow screens.
 It also checks event-loop Future/Stream, optimization off, Result failures, export-name conversion, argument counts, and rerunning after stopping a wait.

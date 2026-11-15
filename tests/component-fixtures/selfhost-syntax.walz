@@ -7,30 +7,30 @@
     (func $list-builder.push)
     (func $list-builder.len)
     (func $list-builder.finish))
-  (@use "../../walz/parser/parser.walz"
+  (@use "walz:parser/parser"
     (type $node)
     (type $syntax)
     (func $node.new)
     (func $node.indexed)
     (func $syntax.assemble)
     (func $syntax.nodes))
-  (@use "../../walz/parser/diagnostic.walz" (type $diagnostic))
-  (@use "../../walz/checker/checker.walz"
+  (@use "walz:parser/diagnostic" (type $diagnostic))
+  (@use "walz:checker/checker"
     (func $checker.check)
     (func $module-ir.functions))
-  (@use "../../walz/checker/ir.walz" (type $function-ir))
-  (@use "../../walz/frontend/tree.walz"
+  (@use "walz:checker/ir" (type $function-ir))
+  (@use "walz:frontend/tree"
     (type $tree)
     (type $project-error)
     (type $rendered)
     (func $tree.read)
     (func $tree.render))
-  (@use "../../walz/frontend/syntax.walz"
+  (@use "walz:frontend/syntax"
     (func $syntax-tree.build)
     (func $syntax-tree.syntax)
     (func $syntax-tree.locate))
-  (@use "../../walz/frontend/profile.walz" (type $profile-state))
-  (@use "../../walz/parser/parser.walz" (func $syntax.roots) (func $node.children))
+  (@use "walz:frontend/profile" (type $profile-state))
+  (@use "walz:parser/parser" (func $syntax.roots) (func $node.children))
   (type $atom-spec
     (struct (field $value $bytes) (field $file i32) (field $start i32) (field $end i32)))
   (@abi.type $atom-spec (record "value" "file" "start" "end"))

@@ -23,7 +23,7 @@ pub(crate) fn exports(node: &Sexp, namespace: &str, out: &mut BTreeSet<(String, 
                 ));
             }
         }
-        Some("module") => {
+        Some("module" | "@lib") => {
             for child in &node.list().unwrap()[1..] {
                 exports(child, namespace, out);
             }

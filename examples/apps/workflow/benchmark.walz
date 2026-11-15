@@ -9,7 +9,7 @@
     (type $Graph $graph.Graph))
   (@use "./planner.walz" (func $makespan $planner.makespan) (func $run $planner.run))
   (@use "walz:core" (type $result) (type $unit))
-  (@use "../../../walz/core/text.walz" (func $string.u64))
+  (@use "walz:core/text" (func $string.u64))
   (func $must
     (param $result (@inst $result $unit (ref $domain.Error)))
     (@match (local.get $result)

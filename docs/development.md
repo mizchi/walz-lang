@@ -26,6 +26,8 @@ pnpm exec playwright install chromium
 | Rust formatting, warnings, generated API docs | `just check` |
 | Compiler regressions | `just test` |
 | Walz execution tests | `just test-language` |
+| Recursive example validation and catalog execution | `just test-examples` |
+| Bundled module resolution and selfhost providers | `just test-bundled-modules` |
 | Core＋JSPI / Component JS execution | `just test-js` |
 | Browser execution | `just test-e2e` |
 | Independent ownership/shared-region kernels | `just proof-check` |
@@ -39,6 +41,8 @@ pnpm exec playwright install chromium
 
 First demonstrate the affected failure, then implement the change and verify it succeeds.
 Runtime changes must exercise both JS backends; browser changes also need Playwright.
+Browser specs, configs and fixture servers live under [e2e/](../e2e/README.md).
+Use its suite table for focused runs and isolated ports/output directories.
 Regenerate the core API with `just stdlib-docs`; do not edit signatures in [stdlib-api.md](stdlib-api.md) by hand.
 The source implementation is in [walz/core/](../walz/core/README.md), exposed as `walz:core` independently of its filesystem layout.
 
@@ -51,9 +55,12 @@ cargo run --locked -- ir examples/result.walz
 cargo run --locked -- fmt examples/result.walz
 just samples
 just probes
+just test-examples
 ```
 
 The [example catalog](../examples/catalog.json) tracks expected results.
+The dedicated CI `examples` job also validates nested sources automatically;
+see the [example guide](../examples/README.md) for build contexts and archived inputs.
 `just test-docs` separately extracts code from the introductory guides and validates it.
 See [frontend performance](frontend-performance.md), [wasm-opt](wasm-opt.md), and [architecture](architecture.md).
 

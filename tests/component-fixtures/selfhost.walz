@@ -1,6 +1,6 @@
 (module
   (@use "walz:core" (type $bytes) (type $list) (type $result))
-  (@use "../../walz/parser/parser.walz"
+  (@use "walz:parser/parser"
     (type $syntax)
     (type $node)
     (type $diagnostic)
@@ -12,18 +12,18 @@
     (func $node.end)
     (func $node.value)
     (func $node.children))
-  (@use "../../walz/core/list-builder.walz"
+  (@use "walz:core/list-builder"
     (type $list-builder)
     (func $list-builder.new)
     (func $list-builder.push)
     (func $list-builder.finish))
-  (@use "../../walz/codegen/compiler.walz"
+  (@use "walz:codegen/compiler"
     (func $compiler.compile)
     (func $compiler.check)
     (func $compiler.compile-project)
     (func $compiler.check-project)
     (func $modules.imports))
-  (@use "../../walz/codegen/encoding.walz" (func $encoding.u32) (func $encoding.s32))
+  (@use "walz:codegen/encoding" (func $encoding.u32) (func $encoding.s32))
   (@use "walz:core"
     (func $bytes-builder.new)
     (func $bytes-builder.append)
@@ -105,10 +105,10 @@
     (result $result<i32, (ref $diagnostic)>)
     (@effect reads writes allocates)
     (call $compiler.check $source))
-  (@use "../../walz/checker/checker.walz"
+  (@use "walz:checker/checker"
     (func $checker.validate)
     (func $module-ir.functions))
-  (@use "../../walz/checker/ir.walz"
+  (@use "walz:checker/ir"
     (type $function-ir)
     (type $instruction-ir)
     (type $export-ir))
@@ -126,8 +126,8 @@
       (@case ok ($m)
         (@result.ok (@list.len (ref $function-ir) (call $module-ir.functions $m))))
     ))
-  (@use "../../walz/checker/ir.walz" (type $gc-type-ir) (type $field-ir))
-  (@use "../../walz/checker/checker.walz" (func $checker.validate-gc))
+  (@use "walz:checker/ir" (type $gc-type-ir) (type $field-ir))
+  (@use "walz:checker/checker" (func $checker.validate-gc))
   (func $check-gc-ir
     (export "check-gc-ir")
     (param $types $list<(ref $gc-type-ir)>)
@@ -141,7 +141,7 @@
       (call $checker.validate-gc $types (@list.new (ref $function-ir) (struct.new $function-ir $params $locals $result $code 0 0)) (@list.new (ref $export-ir)))
       (@case err ($e) (@result.err $e))
       (@case ok ($m) (@result.ok 1))))
-  (@use "../../walz/frontend/tree.walz" (type $source-file) (type $project-error))
+  (@use "walz:frontend/tree" (type $source-file) (type $project-error))
   (func $compile-project
     (export "compile-project")
     (param $files $list<(ref $source-file)>)
@@ -162,7 +162,7 @@
     (result $result<$list<(ref $source-file)>, (ref $project-error)>)
     (@effect reads writes allocates)
     (call $modules.imports $source))
-  (@use "../../walz/frontend/frontend.walz"
+  (@use "walz:frontend/frontend"
     (type $profile-report)
     (func $frontend.profile-project)
     (type $inventory-report)

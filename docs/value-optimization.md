@@ -74,7 +74,7 @@ optimize: false }` retains the original lowering.
 
 ```sh
 just test-value-optimization
-pnpm exec playwright test runtime/e2e/value-optimization.spec.mjs
+pnpm exec playwright test e2e/runtime/value-optimization.spec.mjs
 cargo run --locked -- run examples/value-pipeline.walz
 ```
 

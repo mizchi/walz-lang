@@ -695,7 +695,7 @@ Try/throw within functions with owned values is restricted in the initial versio
   (func $main (export "main") (result i32) (call $read (call $new))))
 ```
 
-There is no `@namespace`. File `@use` uses relative paths beginning `./` or `../`; built-ins use package names such as `walz:core`.
+There is no `@namespace`. File `@use` uses relative paths beginning `./` or `../`; compiler-bundled modules use `walz:core` or exact extensionless names such as `walz:simd/bitmap` and `walz:flatbuffers/reader`. These names work without a source checkout; third-party package resolution is undefined. See [static modules](docs/static-modules.md).
 Dots are identifier characters, with no namespace search. Only selected names are bound; types/definitions from the same file are shared. Aliases can also be re-exported with `@export`.
 `@export (type $T)` also exposes representation; `@export (opaque $T)` exposes only the type. Opaque construction, field/array operations, and match are limited to the declaring file, including through aliases.
 `@public` is synonymous with `@export`. Native WAT `(import "host" "member" ...)` and `(export "main" ...)` serve the Wasm ABI, separately from static `@use` / `@export`.

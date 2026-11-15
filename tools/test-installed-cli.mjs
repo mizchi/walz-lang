@@ -48,6 +48,37 @@ try {
   for (const command of ['new', 'build', 'run', 'test', 'bench']) {
     assert.match(await run(walz, [command, '--help'], noRuntime), /Usage:/);
   }
+  // Concrete bundled modules and their transitive dependencies must survive
+  // packaging too, without the installation source. Core compilation/listing
+  // needs no tools on PATH; verified JS/Component builds still use Lean.
+  const bundledApp=join(directory,'bundled app');
+  await mkdir(bundledApp);
+  await writeFile(join(bundledApp,'main.walz'),`(module
+    (@use "walz:core" (type $list))
+    (@use "walz:simd/bitmap" (func $bitmap.full))
+    (@use "walz:simd/i32-column" (func $i32-column.from-list) (func $i32-column.sum-where))
+    (func $main (export "main") (result i32) (@effect reads writes allocates)
+      (i32.wrap_i64 (call $i32-column.sum-where
+        (call $i32-column.from-list (@list.new i32 20 22)) (call $bitmap.full 2))))
+    (@test "bundled sum" (= (call $main) 42))
+    (@bench "bundled sum" (result i32) (call $main)))`);
+  const bundledOffline={cwd:bundledApp,env:{...process.env,PATH:''}};
+  await run(walz,['check','main.walz'],bundledOffline);
+  await run(walz,['build'],bundledOffline);
+  await run(walz,['test','main.walz','--list'],bundledOffline);
+  await run(walz,['bench','main.walz','--list'],bundledOffline);
+  await run(walz,['build','--target','core-js'],{cwd:bundledApp});
+  await run(walz,['build','--target','component','-o','component.wasm'],{cwd:bundledApp});
+  await run('wasm-tools',['validate','component.wasm'],{cwd:bundledApp});
+  for(const args of [['run'],['run','--target','core-js']])
+    assert.equal((await run(walz,args,{cwd:bundledApp})).trim(),'42');
+  assert.match(await run(walz,['test','main.walz'],{cwd:bundledApp}),/1 passed; 0 failed; 0 errors/);
+  const bundledReport=JSON.parse(await run(walz,['bench','main.walz','--json','--samples','1','--iterations','2','--warmup-ms','0'],{cwd:bundledApp}));
+  assert.equal(bundledReport.benchmarks[0].outcome.status,'measured');
+  await writeFile(join(bundledApp,'bad.walz'),'(module (@use "walz:simd/bitmap" (func)))');
+  const bad=JSON.parse(await run(walz,['check','--json','bad.walz'],{...bundledOffline,expected:1}));
+  assert.equal(bad.diagnostics[0].code,'E_CORE_MEMBER');
+  console.log('Installed CLI: bundled SIMD, transitive type identity, all build targets and diagnostics passed.');
   // The packaged compiler embeds template/skill assets too. The original
   // checkout is already gone, and generation has no runtime on PATH.
   const generated=join(directory,'generated app');

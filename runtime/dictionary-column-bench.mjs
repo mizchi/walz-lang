@@ -23,7 +23,7 @@ await mkdir(dirname(output), { recursive: true }); await mkdir(output);
 const run = (command, args) => promisify(callback)(command, args, { cwd: root, maxBuffer: 32 * 1024 * 1024 });
 const sha = value => createHash("sha256").update(value).digest("hex");
 const report = {
-  version: 2, date: new Date().toISOString(), node: process.version, v8: process.versions.v8,
+  version: 3, date: new Date().toISOString(), node: process.version, v8: process.versions.v8,
   platform: process.platform, arch: process.arch, cpu: cpus()[0].model,
   head: (await run("git", ["rev-parse", "HEAD"])).stdout.trim(),
   method: { samples: 9, warmupMs: 120, minimumWarmupCalls: 8, targetBatchMs: 20,
@@ -35,6 +35,8 @@ const report = {
     queryImplementations: "resident walz = composed bitmap path, walzFused = fused query; portable core/component = fused, coreComposed/componentComposed = bitmap path; same inputs/outputs and checksum readers",
     outputChecks: "every code/count/returned row is checked outside clocks; per-call checksums consume each result",
     sums: "bounded captured integers make JS Number exact; Wasm sums return i64/BigInt" },
+  // v3 records the browser harness relocation; earlier captures stay unchanged.
+  sourcePathChanges: {"runtime/e2e/dictionary-column.spec.mjs":"e2e/runtime/dictionary-column.spec.mjs"},
   configs, cases: [], setup: {}, inputs: {}, sources: {}, artifacts: {},
 };
 for (const name of ["walz/simd/bitmap.walz", "walz/simd/i32-column.walz", "walz/simd/dictionary-column.walz",
@@ -42,12 +44,12 @@ for (const name of ["walz/simd/bitmap.walz", "walz/simd/i32-column.walz", "walz/
   "examples/dictionary-column/fused.walz",
   "runtime/dictionary-column-bench.mjs", "runtime/dictionary-bench/workloads.mjs", "runtime/dictionary-bench.test.mjs",
   "tests/dictionary-column.test.walz", "tests/dictionary_column.rs", "runtime/dictionary-column.test.mjs",
-  "runtime/e2e/dictionary-column.spec.mjs"]) {
+  "e2e/runtime/dictionary-column.spec.mjs"]) {
   const bytes = await readFile(join(root, name)), target = join(output, "source", name);
   report.sources[name] = sha(bytes); await mkdir(dirname(target), { recursive: true }); await writeFile(target, bytes);
 }
 const manifest = {};
-const files = (await run("git", ["ls-files", "-co", "--exclude-standard", "src", "runtime", "walz", "build.rs", "Cargo.toml", "Cargo.lock", "pnpm-lock.yaml"])).stdout.trim().split("\n");
+const files = (await run("git", ["ls-files", "-co", "--exclude-standard", "src", "runtime", "e2e", "walz", "build.rs", "Cargo.toml", "Cargo.lock", "pnpm-lock.yaml"])).stdout.trim().split("\n");
 for (const name of [...new Set(files)].sort()) manifest[name] = sha(await readFile(join(root, name)));
 await writeFile(join(output, "source-manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
 report.sourceManifestSha256 = sha(JSON.stringify(manifest));

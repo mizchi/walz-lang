@@ -135,11 +135,19 @@ for a generic seed if the call does not provide enough expected-type information
 (@export (func $add) (type $Row))
 (@use "./math.walz" (func $add $local-add))
 (@use "walz:core" (func $string.u64))
+(@use "walz:simd/bitmap" (func $bitmap.full) (func $bitmap.count))
 (import "host" "read" (func $read (result i64)))
 (export "main" (func $main))
 ```
 
 Keep source libraries free of Wasm ABI exports and `@test`/`@bench` entry declarations. Put those in root/test/benchmark files. A host import also needs a trusted effect/capability policy for portable JS/Component output. Avoid `@include` when selecting library names is sufficient.
+
+`walz:` names resolve exact compiler-bundled source snapshots, without a project
+root, checkout path or network access. Concrete module names omit `.walz` and
+do not accept dot segments or duplicate slashes. Local files use `./` or `../`;
+third-party package resolution is undefined. Select only public names, and use
+the compiler's bundled version consistently rather than mixing it with checkout
+copies of nominal types.
 
 ## Review notation
 

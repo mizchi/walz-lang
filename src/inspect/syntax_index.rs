@@ -224,15 +224,15 @@ impl Index {
                 }
             }
             Some("use" | "file.use") => {
-                if p.get(1).and_then(Sexp::text) == Some("walz:core") {
-                    for (name, kind) in crate::standard::completion_exports() {
+                if let Some(specifier) = p.get(1).and_then(Sexp::text) {
+                    for (name, kind) in crate::standard::module_completion_exports(specifier) {
                         if self.symbols.len() >= MAX_ENTRIES {
                             break;
                         }
                         self.symbols.push(Symbol {
-                            name: name.into(),
-                            detail: "walz:core export (explicit import required)".into(),
-                            declaration: source.label(n.span, "core import"),
+                            name,
+                            detail: format!("{specifier} export (explicit import required)"),
+                            declaration: source.label(n.span, "bundled module import"),
                             visibility: n.span,
                             kind,
                         });

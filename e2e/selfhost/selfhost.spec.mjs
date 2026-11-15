@@ -4,7 +4,7 @@ import {
   invalid as frontInvalid,
   projects as frontProjects,
   badProjects as frontBadProjects,
-} from "../selfhost-front/corpus.mjs";
+} from "../../runtime/selfhost-front/corpus.mjs";
 for(const backend of ['core','component'])test(`${backend}: specialization origins are available in Chromium`,async({page})=>{
   await page.goto(`/${backend}/`);
   const result=await page.evaluate(async()=>{

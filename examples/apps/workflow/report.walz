@@ -12,7 +12,7 @@
     (func $worker $planner.worker)
     (type $Run $planner.Run))
   (@use "walz:core" (type $future) (type $result) (type $string) (type $unit))
-  (@use "../../../walz/core/json.walz"
+  (@use "walz:core/json"
     (type $json-object)
     (func $json.object-builder.boolean)
     (func $json.object-builder.finish)

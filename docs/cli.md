@@ -166,7 +166,7 @@ walz --version
 
 Exit codes are 0 for success, 1 for source/runtime-environment errors or failed tests/benchmarks, and 2 for invalid arguments.
 
-Use `just test-cli` for CLI development and `just test-install` for package-install checks. The latter installs into temporary storage, removes the build source, and checks the three commands and failure exit codes from another directory. Ordinary installation is also available through `just install`.
+Use `just test-cli` for CLI development and `just test-install` for package-install checks. The latter installs into temporary storage, removes the build source, and checks build/test/bench and failure exit codes from another directory. It also checks bundled SIMD libraries with transitive imports: Core checking/building/listing runs with an empty `PATH`; verified Core+JSPI and Component builds use Lean. Execution and validation checks use Node.js 24+, Wasmtime and wasm-tools. Ordinary installation is also available through `just install`.
 
 <a id="マクロ展開と型の確認"></a>
 

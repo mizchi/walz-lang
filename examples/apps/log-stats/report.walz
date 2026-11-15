@@ -9,7 +9,7 @@
     (func $total $stats.total)
     (type $State $stats.State))
   (@use "walz:core" (type $future) (type $result) (type $string) (type $unit))
-  (@use "../../../walz/core/json.walz"
+  (@use "walz:core/json"
     (type $json-object)
     (func $json.object-builder.finish)
     (func $json.object-builder.new)

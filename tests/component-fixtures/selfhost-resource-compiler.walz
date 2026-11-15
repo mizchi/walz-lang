@@ -1,8 +1,8 @@
 (module
   (@use "walz:core" (type $bytes) (type $list) (type $result))
-  (@use "../../walz/frontend/tree.walz" (type $source-file) (type $project-error))
-  (@use "../../walz/frontend/resource-policy.walz" (type $resource-binding))
-  (@use "../../walz/codegen/resource-compiler.walz"
+  (@use "walz:frontend/tree" (type $source-file) (type $project-error))
+  (@use "walz:frontend/resource-policy" (type $resource-binding))
+  (@use "walz:codegen/resource-compiler"
     (func $compiler.compile-resource-project))
   (func $compile-resource-project
     (export "compile-resource-project")

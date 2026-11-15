@@ -6,7 +6,60 @@ explicit `instantiate` and `@connect`. See [binary constructors](wasm-use.md).
 
 
 `@include` inserts declarations through textual expansion. It creates neither a scope nor a loaded-file cache.
-To select functions, types, tags, or memories, use `@use` with an explicit relative path.
+To select functions, types, tags, or memories, use `@use` with a bundled module
+name or an explicit relative path.
+
+## Compiler-bundled modules
+
+Use `walz:core` for basic types and core functions. Other modules under the
+compiler's bundled `walz/` tree have exact, extensionless names:
+
+```wat
+(module
+  (@use "walz:simd/bitmap" (func $bitmap.full) (func $bitmap.count))
+  (func $main (export "main") (result i32)
+    (call $bitmap.count (call $bitmap.full 42))))
+```
+
+For example, `walz:simd/i32-column`, `walz:flatbuffers/reader`,
+`walz:flatbuffers/builder` and `walz:table/engine` select the corresponding
+bundled source module. Compiler parts are also available, such as
+`walz:parser/ascii`. `walz:core/bytes` selects a concrete source module;
+`walz:core` remains the facade for public core types and functions.
+
+The compiler embeds these sources at build time. There is no working-directory
+search, filesystem root setting or network access. Use the same names after
+installation and in the Playground. Select public members explicitly; ordinary
+type/effect/ownership checks, opaque boundaries and DCE apply. A repeated named
+import and a dependency's relative import share one bundled definition and its
+nominal types. Dot segments, duplicate slashes and `.walz` suffixes are not aliases.
+
+Malformed selections and missing/private members produce `E_CORE_MEMBER` at
+the selected clause. For example, selecting `(func $missing)` reports
+`walz:simd/bitmap does not export func $missing`, retaining the public module
+name. Both CLI and browser compiler entrypoints
+return diagnostics for malformed clauses such as `(func)` or `()`.
+
+Local application files still use `./file.walz` or `../file.walz`. Filesystem
+modules and compiler-bundled snapshots are separate module identities; importing
+a checkout file does not override the compiler's embedded copy. Bootstrap
+compiler examples keep explicit file imports so their input source trees remain
+capturable. Historical benchmark inputs are preserved.
+
+Third-party package naming, installation, search roots and version resolution
+are currently undefined. `walz:` names refer only to compiler-bundled modules.
+The selfhost guest receives required bundled sources from its host under
+reserved virtual file IDs; its supported language subset remains unchanged.
+
+Run `just test-bundled-modules` for the resolver, tooling, browser bridge and
+Core/Component selfhost checks.
+`just test-install` additionally packages and installs the crate, deletes the
+installation source tree, then checks/builds/lists bundled SIMD modules and
+their transitive dependencies for Core with an empty `PATH`. Verified Core+JSPI
+and Component builds use Lean on `PATH`; execution checks use the appropriate
+runtimes and wasm-tools. All checks run outside the installation source tree.
+
+## Local files
 
 `math.walz`:
 
@@ -49,7 +102,7 @@ Opaque types retain their owning scopes. Absolute paths and import cycles are re
 `source::load` handles filename resolution and mapping diagnostics to original files; string-based check/compile APIs perform no file I/O.
 
 Re-export by combining `(@use "./source.walz" (func $original $renamed))` and `(@export (func $renamed))`.
-`@namespace` has been removed. One file is one module. `@use` targets registered packages such as `walz:core` or file paths beginning with `./` or `../`.
+`@namespace` has been removed. One file is one module. `@use` targets compiler-bundled modules such as `walz:core` and `walz:simd/bitmap`, or file paths beginning with `./` or `../`.
 Dots are part of identifiers, so `$stock.get` also needs an explicit binding. There is no lookup rule for namespaces declared inside files.
 Static file modules add no variable reassignment, top-level execution, start, or memory initialization.
 Wildcards, default imports/exports, dynamic imports, and cyclic modules are unsupported.

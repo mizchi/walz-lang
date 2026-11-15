@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { samples } from '../samples.mjs';
+import { samples } from '../../playground/samples.mjs';
 
 for (const [id, sample] of Object.entries(samples)) {
   test(`example ${id}: ${sample.label}`, async ({ page }) => {

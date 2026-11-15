@@ -1,6 +1,22 @@
 // File discovery only; the guest preflight authorizes source forms and paths.
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
+import {collectBundled} from './bundled.mjs';
+
+export async function readBundled(path) {
+  if (!/^walz:\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.walz$/.test(path)) return undefined;
+  // A case-insensitive host filesystem must not introduce module-name aliases.
+  bundledFiles??=readdir(new URL('../../walz/', import.meta.url), {recursive: true})
+    .then(files=>new Set(files.filter(file=>file.endsWith('.walz')).map(file=>'walz:/'+file.replaceAll('\\','/'))));
+  if (!(await bundledFiles).has(path)) return undefined;
+  try {
+    return await readFile(new URL('../../walz/' + path.slice(6), import.meta.url));
+  } catch (error) {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+let bundledFiles;
 
 export async function readProject(api, input) {
   const seen = new Set(), files = [];
@@ -25,5 +41,5 @@ export async function readProject(api, input) {
     }
   }
   await visit(resolve(input));
-  return { files, error };
+  return error ? {files, error} : collectBundled(api, files, readBundled);
 }

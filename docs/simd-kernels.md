@@ -119,7 +119,7 @@ Raw samples, input hashes, comparison code, and pre/post-change manifests are sa
 
 ```sh
 just test-simd-kernels
-pnpm exec playwright test runtime/e2e/simd-kernels.spec.mjs
+pnpm exec playwright test e2e/runtime/simd-kernels.spec.mjs
 just simd-kernels-capture target/simd-kernels/my-run ../jsimd
 just simd-kernels-bench target/simd-kernels/my-run
 # 対応するTypedArrayを使い、保存した変更前後の型変換を交互に測る。

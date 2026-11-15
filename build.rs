@@ -42,6 +42,38 @@ mod applications {
 }
 
 fn main() -> Result<(), Box<dyn StdError>> {
+    // Embed source modules at compiler build time. Runtime resolution never
+    // searches a checkout, the current directory, or a package registry.
+    fn files(directory: &Path, out: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(directory)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                files(&entry.path(), out)?;
+            } else if entry.path().extension().is_some_and(|e| e == "walz") {
+                out.push(entry.path());
+            }
+        }
+        Ok(())
+    }
+    println!("cargo:rerun-if-changed=walz");
+    let mut bundled = vec![];
+    files(Path::new("walz"), &mut bundled)?;
+    bundled.sort();
+    let mut registry = String::from("pub(crate) const FILES: &[(&str, &str, &str)] = &[\n");
+    for path in bundled {
+        let file = path
+            .strip_prefix("walz")?
+            .to_str()
+            .ok_or("non-UTF8 library path")?
+            .replace('\\', "/");
+        let specifier = format!("walz:{}", file.strip_suffix(".walz").unwrap());
+        registry.push_str(&format!("({specifier:?}, {file:?}, include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/walz/\", {file:?}))),\n"));
+    }
+    registry.push_str("];\n");
+    std::fs::write(
+        Path::new(&std::env::var("OUT_DIR")?).join("bundled-sources.rs"),
+        registry,
+    )?;
     for file in [
         "src/sexpr.rs",
         "src/sexpr/applications.rs",
