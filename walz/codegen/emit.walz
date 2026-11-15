@@ -16,13 +16,22 @@
     (type $module-ir)
     (func $module-ir.functions)
     (func $module-ir.exports)
-    (func $module-ir.types))
+    (func $module-ir.types)
+    (func $module-ir.imports)
+    (func $module-ir.tags)
+    (func $module-ir.tables)
+    (func $module-ir.tag-exports))
   (@use "../checker/ir.walz"
     (type $function-ir)
     (type $instruction-ir)
-    (type $export-ir))
+    (type $export-ir)
+    (type $import-ir)
+    (type $tag-ir)
+    (type $catch-ir)
+    (type $try-ir))
   (@use "./types.walz"
     (func $encoding.value-type)
+    (func $encoding.heap)
     (func $encoding.gc-types)
     (func $encoding.group-count))
   (@use "../checker/ir.walz" (type $gc-type-ir))
@@ -47,6 +56,13 @@
        ($functions (call $bytes-builder.new 16777216))
        ($exports (call $bytes-builder.new 16777216))
        ($code (call $bytes-builder.new 16777216))
+       ($imports (call $bytes-builder.new 16777216))
+       ($tags-section (call $bytes-builder.new 16777216))
+       ($tags (call $module-ir.tags $module))
+       ($tables (call $module-ir.tables $module))
+       ($tag-names (call $module-ir.tag-exports $module))
+       ($descriptors (call $module-ir.imports $module))
+       ($imported (@list.len (ref $import-ir) $descriptors))
        ($gc (call $module-ir.types $module))
        ($all (call $module-ir.functions $module))
        ($names (call $module-ir.exports $module))
@@ -54,10 +70,12 @@
       (block
         (result $bytes)
         (call $bytes-builder.append $out (@bytes.new 0 97 115 109 1 0 0 0))
-        (call $encoding.write-u32 $types (+ $n (call $encoding.group-count $gc)))
+        (call $encoding.write-u32 $types
+          (+ (@list.len (ref $tag-ir) $tags) (+ $n (call $encoding.group-count $gc))))
         (call $encoding.gc-types $types $gc)
-        (call $encoding.write-u32 $functions $n)
-        (call $encoding.write-u32 $code $n)
+        (call $encoding.write-u32 $imports $imported)
+        (call $encoding.write-u32 $functions (- $n $imported))
+        (call $encoding.write-u32 $code (- $n $imported))
         (@for $function
           (bind $i i32 0)
           (while (< $i $n))
@@ -78,20 +96,54 @@
                 (!= $result 64)
                 (then (call $encoding.value-type $types $result))
                 (else (nop)))
-              (call $encoding.write-u32 $functions
-                (+ $i (@list.len (ref $gc-type-ir) $gc)))
-              (call $encoding.write-u32 $body (@list.len i32 $locals))
-              (@for-each $t $locals
-                (block
-                  (call $bytes-builder.byte $body 1)
-                  (call $encoding.value-type $body $t)))
-              (@for-each $instruction (struct.get $function-ir $body $f)
-                (call $write-instruction $body $instruction))
-              (call $bytes-builder.byte $body 11)
-              (call $encoding.write-u32 $code (call $bytes-builder.len $body))
-              (call $bytes-builder.append $code (call $bytes-builder.finish $body))))
-        )
-        (call $encoding.write-u32 $exports (@list.len (ref $export-ir) $names))
+              (if
+                (< $i $imported)
+                (then
+                  (@let $d (@list.get (ref $import-ir) $descriptors $i)
+                    (block
+                      (call $name $imports (struct.get $import-ir $module $d))
+                      (call $name $imports (struct.get $import-ir $name $d))
+                      (call $bytes-builder.byte $imports 0)
+                      (call $encoding.write-u32 $imports
+                        (+ $i (@list.len (ref $gc-type-ir) $gc))))
+                  ))
+                (else
+                  (block
+                    (call $encoding.write-u32 $functions
+                      (+ $i (@list.len (ref $gc-type-ir) $gc)))
+                    (call $encoding.write-u32 $body (@list.len i32 $locals))
+                    (@for-each $t $locals
+                      (block
+                        (call $bytes-builder.byte $body 1)
+                        (call $encoding.value-type $body $t)))
+                    (@for-each $instruction (struct.get $function-ir $body $f)
+                      (call $write-instruction $body $instruction $tables))
+                    (call $bytes-builder.byte $body 11)
+                    (call $encoding.write-u32 $code (call $bytes-builder.len $body))
+                    (call $bytes-builder.append $code
+                      (call $bytes-builder.finish $body))))
+              ))))
+        (call $encoding.write-u32 $tags-section (@list.len (ref $tag-ir) $tags))
+        (@for $tag-types
+          (bind $i i32 0)
+          (while (< $i (@list.len (ref $tag-ir) $tags)))
+          (step (+ $i 1))
+          (@let $d (@list.get (ref $tag-ir) $tags $i)
+            (block
+              (call $bytes-builder.byte $types 96)
+              (call $encoding.write-u32 $types
+                (@list.len i32 (struct.get $tag-ir $params $d)))
+              (@for-each $p (struct.get $tag-ir $params $d)
+                (call $encoding.value-type $types $p))
+              (call $bytes-builder.byte $types 0)
+              (call $bytes-builder.byte $tags-section 0)
+              (call $encoding.write-u32 $tags-section
+                (+ $i (+ $n (@list.len (ref $gc-type-ir) $gc))))
+            )))
+        (call $encoding.write-u32 $exports
+          (+
+            (@list.len (ref $export-ir) $names)
+            (@list.len (ref $export-ir) $tag-names)))
         (@for-each $e $names
           (block
             (call $encoding.write-u32 $exports
@@ -99,15 +151,34 @@
             (call $bytes-builder.append $exports (struct.get $export-ir $name $e))
             (call $bytes-builder.byte $exports 0)
             (call $encoding.write-u32 $exports (struct.get $export-ir $index $e))))
+        (@for-each $e $tag-names
+          (block
+            (call $name $exports (struct.get $export-ir $name $e))
+            (call $bytes-builder.byte $exports 4)
+            (call $encoding.write-u32 $exports (struct.get $export-ir $index $e))))
         (call $section $out 1 $types)
+        (if $imported (then (call $section $out 2 $imports)) (else (nop)))
         (call $section $out 3 $functions)
+        (if
+          (@list.len (ref $tag-ir) $tags)
+          (then (call $section $out 13 $tags-section))
+          (else (nop)))
         (call $section $out 7 $exports)
         (call $section $out 10 $code)
         (call $bytes-builder.finish $out))))
 
+  (func $name
+    (param $out (ref $bytes-builder))
+    (param $value $bytes)
+    (@effect reads writes allocates)
+    (block
+      (call $encoding.write-u32 $out (@bytes.len $value))
+      (call $bytes-builder.append $out $value)))
+
   (func $write-instruction
     (param $body (ref $bytes-builder))
     (param $n (ref $instruction-ir))
+    (param $tables $list<(ref $try-ir)>)
     (@effect reads writes allocates)
     (@let
       (($op (struct.get $instruction-ir $op $n))
@@ -121,7 +192,10 @@
               (call $encoding.write-u32 $body (- $op 256))
               (if
                 (&& (>= $op 276) (<= $op 279))
-                (then (call $encoding.write-s64 $body $imm))
+                (then
+                  (call $encoding.write-s64 $body
+                    (i64.extend_i32_s (call $encoding.heap (i32.wrap_i64 $imm))))
+                )
                 (else
                   (if
                     (|| (< $op 271) (|| (= $op 272) (= $op 273)))
@@ -142,6 +216,26 @@
               )
               (return)))
           (else (nop)))
+        (if
+          (= $op 31)
+          (then
+            (@let $d (@list.get (ref $try-ir) $tables (i32.wrap_i64 $imm))
+              (block
+                (call $bytes-builder.byte $body 31)
+                (call $encoding.value-type $body (struct.get $try-ir $result $d))
+                (call $encoding.write-u32 $body
+                  (@list.len (ref $catch-ir) (struct.get $try-ir $clauses $d)))
+                (@for-each $c (struct.get $try-ir $clauses $d)
+                  (block
+                    (call $bytes-builder.byte $body (struct.get $catch-ir $kind $c))
+                    (if
+                      (< (struct.get $catch-ir $kind $c) 2)
+                      (then
+                        (call $encoding.write-u32 $body (struct.get $catch-ir $tag $c)))
+                      (else (nop)))
+                    (call $encoding.write-u32 $body (struct.get $catch-ir $target $c))))
+                (return))))
+          (else (nop)))
         (call $bytes-builder.byte $body $op)
         (if
           (= $op 65)
@@ -149,7 +243,13 @@
           (else
             (if
               (|| (= $op 66) (= $op 208))
-              (then (call $encoding.write-s64 $body $imm))
+              (then
+                (call $encoding.write-s64 $body
+                  (if
+                    (result i64)
+                    (= $op 208)
+                    (then (i64.extend_i32_s (call $encoding.heap (i32.wrap_i64 $imm))))
+                    (else $imm))))
               (else
                 (if
                   (|| (= $op 2) (|| (= $op 3) (= $op 4)))
@@ -164,7 +264,7 @@
                       (else
                         (if
                           (||
-                            (= $op 12)
+                            (|| (= $op 8) (= $op 12))
                             (||
                               (= $op 13)
                               (|| (= $op 16) (|| (= $op 32) (|| (= $op 33) (= $op 34))))

@@ -22,7 +22,8 @@ WALZを使うための現行ガイド。まず[導入](getting-started.md)、[�
 | 不変なSIMD bitmapとi32列 | [SIMDコレクション](simd-collections.md)・[ライブラリ](../walz/simd/README.ja.md) |
 | 文字列の辞書符号化列 | [辞書列](dictionary-column.md) |
 | Arquero風のテーブル処理とJS・TS向けAPI | [テーブル処理](table.md) |
-| Walzで書いたソースparser・型／スタックchecker・Wasm backend | [セルフホストの部品](selfhost.md)・[モジュールfrontend](selfhost-frontend.md)・[ベンチと出力一致](selfhost-benchmark.md)・[ブラウザ配信サイズ](playground-size.md) |
+| セルフホストの達成範囲と残課題 | [現在の対応表](selfhost-parity.md#current-status)・[stageの検証](selfhost-stages.md) |
+| Walzで書いたparser・独立した検査器・Core backend | [セルフホストの部品](selfhost.md)・[モジュールfrontend](selfhost-frontend.md)・[boxの所有権](selfhost-ownership.md)・[例外経路の所有権](selfhost-ownership-control.md)・[resource貸出契約](selfhost-resource-loans.md)・[resourceソース契約](selfhost-resource-source.md)・[ホスト寿命契約](selfhost-resource-hosts.md)・[Core resourceコンパイル](selfhost-resource-codegen.md)・[Core関数import](selfhost-imports.md)・[native例外](selfhost-exceptions.md)・[ベンチと出力一致](selfhost-benchmark.md)・[ブラウザ配信サイズ](playground-size.md) |
 | FlatBuffersを読み書きする | [FlatBuffersライブラリ](../walz/flatbuffers/README.ja.md) |
 | バイト列から整数・浮動小数点を読み書きする | [固定幅・endian 指定アクセス](byte-access.md) |
 | サイズ・offset・整列の計算を検査する | [検査付き整数演算](checked-integers.md) |
@@ -52,7 +53,7 @@ WALZを使うための現行ガイド。まず[導入](getting-started.md)、[�
 | --- | --- |
 | 型、effect、メモリ解析 | [静的解析](analysis.md)・[JSON診断と型問い合わせ](tooling.md) |
 | GCの到達性、終了処理、反復後のメモリ保持 | [メモリ管理](../MEMORY.md)・[セルフビルド版の検査](selfhost-memory.md)・[2026-11-12の検査](memory/20261112-audit-r2/README.md) |
-| 所有権、外部資源、law、証明の範囲 | [検証](verification.md)・[resource](resources.md)・[独立カーネル](../proof/README.md) |
+| 所有権、外部資源、law、証明の範囲 | [検証](verification.md)・[resource](resources.md)・[WITのborrow寿命](wit-borrows.md)・[独立カーネル](../proof/README.md) |
 | エディターとエラー | [LSP](lsp.md)・[診断](diagnostics.md) |
 | 言語内のtestとbench | [テスト](testing.md)・[ベンチマーク](benchmarking.md) |
 | 生成コードとコンパイラの性能 | [wasm-opt](wasm-opt.md)・[SIMD計測](simd-kernels.md)・[Criterion](frontend-performance.md) |

@@ -21,6 +21,6 @@ test('native resource own/borrow preserves identity and calls the host destructo
     const result=api.echo(file);assert.equal(result,file);api.close(result);assert.equal(closed,n+1);assert.equal(memory.live(),0);
   }
   const optional=api.make();assert.equal(api.optional(optional),optional);assert.equal(closed,20);api.releaseOption(optional);api.releaseOption(undefined);assert.equal(closed,21);
-  if(global.gc){const ref=(()=>{const file=api.make();const ref=new WeakRef(file);api.close(file);return ref;})();await collect();assert.equal(ref.deref(),undefined,'closed canonical resource retained its host object');}
+  if(global.gc){const ref=(()=>{const file=api.make();const ref=new WeakRef(file);assert.equal(api.read(file),42);api.close(file);return ref;})();await collect();assert.equal(ref.deref(),undefined,'closed borrowed canonical resource retained its host object');}
  }finally{await rm(dir,{recursive:true,force:true});}
 });

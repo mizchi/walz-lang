@@ -1,0 +1,106 @@
+{
+  "suite": "walz-wit-borrows-v2",
+  "created": "2026-11-14T20:33:46.868Z",
+  "baseCommit": "ca41f6e3315a79e480cc978b818b3a5e5f5b5874",
+  "dirty": true,
+  "environment": {
+    "node": "v24.22.2",
+    "v8": "13.6.233.17-node.63",
+    "platform": "darwin",
+    "arch": "arm64",
+    "jcoTranspile": "0.23.0",
+    "wasmParser": "0.262.0",
+    "browser": "Chromium 156.0.8078.4"
+  },
+  "componentModel": {
+    "commit": "dd1fefc0c618382359feca6f2c758a2b3ef21c36",
+    "checked": "2026-11-15 JST",
+    "documents": [
+      "https://github.com/WebAssembly/component-model/blob/dd1fefc0c618382359feca6f2c758a2b3ef21c36/design/mvp/WIT.md",
+      "https://github.com/WebAssembly/component-model/blob/dd1fefc0c618382359feca6f2c758a2b3ef21c36/design/mvp/Explainer.md",
+      "https://github.com/WebAssembly/component-model/blob/dd1fefc0c618382359feca6f2c758a2b3ef21c36/design/mvp/Concurrency.md",
+      "https://github.com/WebAssembly/component-model/blob/dd1fefc0c618382359feca6f2c758a2b3ef21c36/design/mvp/CanonicalABI.md"
+    ]
+  },
+  "wasmTimeFixture": {
+    "commit": "b1f81d2ad4fc64fbe0e70a7cc5fccac1a7864c49",
+    "path": "tests/misc_testsuite/component-model/async/borrow-lend-async.wast",
+    "adaptations": "Standalone component; added delayed-acknowledgement modes 6/7; retained attribution and license."
+  },
+  "results": {
+    "nativeCasesPassed": true,
+    "canonicalModes": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "canonicalPassingModes": [
+      0,
+      2,
+      5,
+      7
+    ],
+    "canonicalTrapModes": [
+      1,
+      3,
+      4,
+      6
+    ],
+    "nodeClosedObjects": 27,
+    "nodeRetainedResultErrors": 12,
+    "browserClosedObjects": 33,
+    "browserRetainedResultErrors": 12,
+    "browserLiveObjectsAfterGc": 0,
+    "nodeLiveAbiAllocations": 0,
+    "browserLiveAbiAllocations": 0
+  },
+  "note": "Final suite adds explicit post-call/Result.err ABI allocation checks. Earlier retention-only capture and Red logs remain separate; timings are not compared.",
+  "sources": {
+    "runtime/jco-native-borrows.mjs": "2620dcf272d6418df7eb9e2dca7927e17bc05a82f0bf443d85eb67b3c5a8c2e0",
+    "runtime/jco-native-borrows.test.mjs": "0b694739f3219dd724ddf4b5563064462444120e446758cacb03a5fffa363a70",
+    "runtime/jco-native-results.mjs": "21d4313682872367a76c3bba15df89500d7a5e634ff076744ca1cfc30286ef4c",
+    "runtime/build-native.mjs": "07f12f0b1e04513118463b43296953630e5f7c6e85a43bbce98b905ccad8bfe1",
+    "runtime/build.mjs": "78c82ca2f9125fc8ddb59ceb492934944b2cb0114f3007db4aaca3607eeb170d",
+    "runtime/native-borrows.test.mjs": "62f4b24f30eb6afa3d79013b2d681b549483640e60b1b3935875f36843ff4738",
+    "runtime/native-resources.test.mjs": "514c505cf98b9fb08abd5505e8e20cebdd5accded30c095aa739bf7f939c8fc0",
+    "runtime/composition-resources.test.mjs": "e50c4d224701569ad60a24052c06937305a7ac4d5fe95b3e167385e14c55fdd6",
+    "runtime/testing/canonical-borrows.mjs": "a166c76f0680acefb2c8abb83c70630cdc68331d6ebfaa770e9b1cfedadaa83a",
+    "runtime/e2e/native-borrows.spec.mjs": "638c79b39bf3283e2be019284a0ff6a011ea1903701a3dfd3558f117cae31f70",
+    "runtime/serve-native-borrows.mjs": "95b3e3910eefb737068120f7e39e3b7df4ee002b4f544000f1e625636f53e542",
+    "playwright.native-borrows.config.mjs": "18afde5d939876a4388532127ff44955e91c0921558eade510226381e55ce612",
+    "tests/native_borrows.rs": "c91cd26d27ef56eccca82c4e097f9e1c0b094f9fb54738677733f20fa8f8616c",
+    "tests/component-fixtures/native-borrows.walz": "3faed37cae9254d74f82db01142e9b5f3cc43fc4f4d1ad77045d9dc81d99094a",
+    "tests/component-fixtures/native-borrows.wit": "ec39a6958ddaff89787df744eb7ede865aa11e77306bd877cd61cb23333d8422",
+    "tests/component-fixtures/native-borrows.json": "a5ae6ca13857a82aacab9cff48def6274b89e3b9d764406aba388751206189af",
+    "tests/component-fixtures/canonical-borrows.wat": "fec86e45743855b6ab675d4ca2f2990efca32393d8cdce7330f9feeda1a59715",
+    "tests/component-fixtures/canonical-borrows.LICENSE": "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5",
+    "Cargo.lock": "76c28cb35fffc74b840edd30949e4cedd8abd22ca1df1e6bd77f0dc8164088d9",
+    "pnpm-lock.yaml": "b8e5d669702be95df544c16d5637cd3e6b31a20ad1bd699a5be958e245d009af"
+  },
+  "artifacts": {
+    "canonical/contract.wasm": "58ab468bdb495968d02b558794d5accb90dd9a39232687ada5af86bc91e1f102",
+    "canonical/interfaces/host.d.ts": "10b6bd129c54f302a2e49b871e4bf4ed683c2a28b852d18dab0cdcafcce821c6",
+    "canonical/native.conditional-suspending-1-i32-to-i32.wasm": "84e0e4b98fc97c749ba967a311969f7f7c9e6025e1aa3815fd80493ecd5a9918",
+    "canonical/native.core.wasm": "16b51e5950cf1e1e93b996837ac2b7177be739d65f212b8a1e7f20213fbd2100",
+    "canonical/native.core2.wasm": "9d08d958182ddc04e0e215af5488a73c205644453b18de286d3ae8aec68547db",
+    "canonical/native.core3.wasm": "ef3dfee91e58cc4e64c38d10881a52fc86fd02bbb05207a6bcc039677311b176",
+    "canonical/native.d.ts": "2b7cea0c54453d7023c0af8567f03286c501ef21f20bafe09be8d794b2b5834d",
+    "canonical/native.js": "0347493e0a60f9b55722987388484030b62567c24aecd4e313d3495d485fc894",
+    "canonical/package.json": "1239d4d885dcad42201a27ed9324f8f0f760b78700d8db9ced39a511cffe7eae",
+    "walz/interfaces/test-borrow-lifetimes-api.d.ts": "a7914b854d0ef8db616d0985bdc2f392a27755cee44587982905038cefafacbc",
+    "walz/interfaces/test-borrow-lifetimes-host.d.ts": "31ae57e0c6e2e736928c31ee51f4ecb19c8cefbaaf4cd1865868413dd2f2d4ae",
+    "walz/native.core.wasm": "999495beae4d5b188684f4a3f6bdcb78532ccd64da219a957b95ca582f70d7b5",
+    "walz/native.core2.wasm": "4cd94e9ff0b98e2946c87d3111820b7e1597776a9955d569712e6f62feb31e33",
+    "walz/native.d.ts": "240dc6c983c9dd8a2364f5931ad3c1a9a311e9b8f81e8abbd4c0a6283272c12c",
+    "walz/native.js": "feed5d1e90f2ba4228a7429380cc3556f0e742395a7aa9b09453755e9175dd0c",
+    "walz/native.wasm": "20eb58226f11ca815d359f67be0df2f24dedc5044a13b5fbfd52323859ff374f",
+    "walz/native.wasm.json": "6e744038bab4ff329ab2b903c25be295b17b92c60c5dd6cdf4d1c0f4ce36670b",
+    "walz/package.json": "1239d4d885dcad42201a27ed9324f8f0f760b78700d8db9ced39a511cffe7eae"
+  },
+  "browserArtifacts": "target/native-borrow-browser-TheQCR"
+}

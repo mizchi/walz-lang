@@ -9,8 +9,21 @@
   (@use "./encoding.walz" (func $encoding.write-u32) (func $encoding.write-s64))
   (@export
     (func $encoding.value-type)
+    (func $encoding.heap)
     (func $encoding.gc-types)
     (func $encoding.group-count))
+  ;; Internal abstract heap IDs are independent of the binary heaptype codes.
+  (func $encoding.heap
+    (param $h i32)
+    (result i32)
+    (@effect pure)
+    (if
+      (result i32)
+      (= $h -23)
+      (then -15)
+      (else (if (result i32) (= $h -24) (then -23) (else $h))))
+  )
+
   (func $encoding.value-type
     (param $b (ref $bytes-builder))
     (param $t i32)
@@ -18,7 +31,7 @@
     (if
       (call $ir.is-ref $t)
       (then
-        (@let $heap (call $ir.heap $t)
+        (@let $heap (call $encoding.heap (call $ir.heap $t))
           (if
             (&& (< $heap 0) (call $ir.nullable $t))
             (then (call $bytes-builder.byte $b (+ $heap 128)))

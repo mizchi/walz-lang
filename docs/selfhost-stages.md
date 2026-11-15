@@ -38,8 +38,47 @@ The runner is [`selfhost-stage.mjs`](../runtime/selfhost-stage.mjs). It performs
 7. Run every maintained frontend positive/negative case through the seed and
    both stages. Successful outputs must match byte for byte and execute with
    the expected result or trap. Rejections must retain the same file/code/range.
+8. Self-compile the resource-loan checker and source-contract bridge; compare
+   complete reports and diagnostics across seed/stage1/stage2.
+9. Self-compile the optional resource compiler with all three compilers, require
+   byte-identical binaries, then compile and execute its synchronous guest corpus
+   with real host registries, failures and repeated calls.
 
-The current v10 corpus has 184 positive and 148 negative cases. The shared
+The current v12 corpus has 208 positive and 183 negative cases, including
+[box ownership](selfhost-ownership.md). Schema v2 additionally records 10 positive
+and 15 rejected [Core-import cases](selfhost-imports.md), including supplied test
+hosts for execution. Schema v3 separately records 25 positive and 28 rejected
+native exception cases, including rethrows, trap behavior, polymorphic references
+and static tag selection. Schema v4 additionally records the bounded
+[v2 ownership/control corpus](selfhost-ownership-control.md), separately from
+these older groups. Schema v5 adds 20 accepted and 21 rejected numeric-control/
+non-null-rethrow cases. The earlier ownership group now has 16 accepted and
+16 rejected cases; its numeric-catch rejection moved to the v16 positive group.
+Schema v6 additionally self-compiles the independent resource-loan library and
+replays its 710 traces; these do not enable new resource source forms. The report
+records `resourceLoans` separately and captures the library's source inputs.
+Schema v7 additionally captures and self-compiles the check-only resource source
+extractor: 14 accepted and 35 rejected v19 source cases, separate from executable
+source compilation. Complete path reports and original diagnostics must agree.
+Schema v8 adds the v20 source corpus (18 accepted, 38 rejected), static resource
+projects (4 accepted, 8 rejected), and 2,857 explicit owned-output contracts.
+It records `resourceOutputs`, `resourceProjects` and `resourceProjectRejections`
+separately, including exact output owner/type sets and per-event file origins.
+Schema v9 records explicit resource exceptions separately: 11 exceptional-call
+traces, 15 accepted and 23 rejected source cases, and one accepted static project.
+The v21 normal rejection group has 37 cases after a former throw rejection
+graduated into the new group. Reports retain normal/escaping completion and
+original diagnostics across the seed and both self-compiled checkers.
+Schema v10 adds explicit host protocols in the v22 corpus: 13 accepted sources,
+27 source/descriptor rejections, two static projects and eight Canonical ABI
+witness mappings. Reports distinguish normal, tagged/unknown exception and
+propagated cancellation; caller-supplied protocols remain an adapter assumption.
+Schema v11 adds the optional [Core resource compiler](selfhost-resource-codegen.md)
+and its v23 execution corpus: 23 accepted sources, two static projects and
+13 rejections. Its seed/stage1/stage2 compiler bytes must match; generated guests
+also match and execute with five host outcomes, three calls per instance. The
+report records resource Core cases and executions separately.
+Previous captures retain their original corpus. The shared
 Rust/bootstrap execution/rejection gate covers 107 positive and 68 negative
 cases; these are different gates with different scopes.
 
@@ -72,10 +111,13 @@ values and never loads a Rust compiler as a fallback for this mode.
 Each capture retains:
 
 - Compiler input bytes, original file labels and SHA-256 records.
-- A separate portable-entry input snapshot.
+- Separate portable-entry, loan-checker, resource-source and resource-compiler
+  input snapshots with original labels and hashes.
 - The complete case/probe inputs, including exact i64 expectations.
 - Seed artifact and recorder hashes, engine/platform and stage output hashes.
 - `stage1.wasm`, `stage2.wasm`, `portable1.wasm`, `portable2.wasm` and `report.json`.
+- Loan-checker, resource-source and resource-compiler binaries produced by the
+  seed and both stages, with separate verification counters.
 
 `status: complete` requires all gates. Failures preserve the failed stage's
 diagnostic or assertion. Input bytes are checked again after compilation and

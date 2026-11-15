@@ -1,0 +1,69 @@
+(module
+  (@use "walz:core" (type $list) (type $result))
+  (@use "./ir.walz" (type $import-ir) (type $function-ir) (type $instruction-ir))
+  (@use "../parser/diagnostic.walz" (type $diagnostic))
+  (@export (func $imports.validate))
+  ;; Descriptors correspond one-to-one to the function index-space prefix.
+  ;; Import signatures have no guest locals or body to skip during validation.
+  (func $imports.validate
+    (param $imports $list<(ref $import-ir)>)
+    (param $functions $list<(ref $function-ir)>)
+    (result $result<i32,(ref $diagnostic)>)
+    (@effect reads writes allocates)
+    (block
+      (result $result<i32,(ref $diagnostic)>)
+      (if
+        (> (@list.len (ref $import-ir) $imports) 1024)
+        (then (return (@result.err (struct.new $diagnostic 150 0 0))))
+        (else (nop)))
+      (if
+        (>
+          (@list.len (ref $import-ir) $imports)
+          (@list.len (ref $function-ir) $functions))
+        (then (return (@result.err (struct.new $diagnostic 228 0 0))))
+        (else (nop)))
+      (@loop $scan
+        (bind $i i32 0)
+        (bind $storage i32 0)
+        (result $result<i32,(ref $diagnostic)>)
+        (if
+          (result $result<i32,(ref $diagnostic)>)
+          (= $i (@list.len (ref $import-ir) $imports))
+          (then (@result.ok $i))
+          (else
+            (@let
+              (($d (@list.get (ref $import-ir) $imports $i))
+               ($f (@list.get (ref $function-ir) $functions $i))
+               ($start (struct.get $function-ir $start $f))
+               ($end (struct.get $function-ir $end $f))
+               ($module (struct.get $import-ir $module $d))
+               ($name (struct.get $import-ir $name $d)))
+              (block
+                (result $result<i32,(ref $diagnostic)>)
+                (if
+                  (||
+                    (> (@list.len i32 (struct.get $function-ir $locals $f)) 0)
+                    (>
+                      (@list.len
+                        (ref $instruction-ir)
+                        (struct.get $function-ir $body $f))
+                      0))
+                  (then (return (@result.err (struct.new $diagnostic 228 $start $end))))
+                  (else (nop)))
+                (if
+                  (||
+                    (i32.gt_u (@bytes.len $module) (- 1048576 $storage))
+                    (i32.gt_u
+                      (@bytes.len $name)
+                      (- (- 1048576 $storage) (@bytes.len $module))))
+                  (then (return (@result.err (struct.new $diagnostic 150 $start $end))))
+                  (else (nop)))
+                (if
+                  (i32.eqz (&& (@bytes.is-utf8 $module) (@bytes.is-utf8 $name)))
+                  (then (return (@result.err (struct.new $diagnostic 108 $start $end))))
+                  (else (nop)))
+                (@recur $scan
+                  (+ $i 1)
+                  (+ $storage (+ (@bytes.len $module) (@bytes.len $name))))
+              ))))
+      ))))

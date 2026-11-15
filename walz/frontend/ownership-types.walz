@@ -1,0 +1,51 @@
+(module
+  (@use "walz:core" (type $list))
+  (@use "./tree.walz"
+    (type $tree)
+    (func $tree.eq)
+    (func $tree.head)
+    (func $tree.at)
+    (func $tree.len))
+  (@export
+    (func $owner-types.heap)
+    (func $owner-types.owned)
+    (func $owner-types.involves))
+  (func $owner-types.heap
+    (param $heaps $list<(ref $tree)>)
+    (param $n (ref $tree))
+    (result i32)
+    (@effect pure)
+    (block
+      (result i32)
+      (@for-each $h $heaps
+        (if (call $tree.eq $h $n) (then (return 1)) (else (nop))))
+      0))
+
+  (func $owner-types.owned
+    (param $heaps $list<(ref $tree)>)
+    (param $ty (ref $tree))
+    (result i32)
+    (@effect pure)
+    (&&
+      (call $tree.head $ty "ref")
+      (call $owner-types.heap $heaps (call $tree.at $ty (- (call $tree.len $ty) 1))))
+  )
+
+  (func $owner-types.involves
+    (param $heaps $list<(ref $tree)>)
+    (param $n (ref $tree))
+    (result i32)
+    (@effect pure)
+    (block
+      (result i32)
+      (if
+        (||
+          (call $owner-types.heap $heaps $n)
+          (||
+            (call $tree.head $n "@move")
+            (|| (call $tree.head $n "@box.new") (call $tree.head $n "@box.close"))))
+        (then (return 1))
+        (else (nop)))
+      (@for-each $x (struct.get $tree $items $n)
+        (if (call $owner-types.involves $heaps $x) (then (return 1)) (else (nop))))
+      0)))

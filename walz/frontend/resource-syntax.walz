@@ -1,0 +1,127 @@
+(module
+  (@use "walz:core"
+    (type $bytes)
+    (type $string)
+    (type $list)
+    (type $result)
+    (type $list-builder)
+    (func $list-builder.new)
+    (func $list-builder.push)
+    (func $list-builder.finish))
+  (@use "../core/bytes.walz" (func $bytes.equal))
+  (@use "./tree.walz"
+    (type $tree)
+    (type $project-error)
+    (func $tree.at)
+    (func $tree.len)
+    (func $tree.head)
+    (func $tree.is)
+    (func $tree.copy)
+    (func $tree.form)
+    (func $tree.error))
+  (@export (func $resource-syntax.prepare))
+  ;; This source-only borrow marker has no bootstrap-core runtime representation.
+  (func $borrow
+    (param $n (ref $tree))
+    (result i32)
+    (@effect pure)
+    (&&
+      (call $tree.head $n "type")
+      (&& (= (call $tree.len $n) 2) (call $tree.is (call $tree.at $n 1) "$borrow"))))
+
+  (func $walk
+    (param $n (ref $tree))
+    (param $allowed i32)
+    (result $result<(ref $tree),(ref $project-error)>)
+    (@effect reads writes allocates)
+    (block
+      (result $result<(ref $tree),(ref $project-error)>)
+      (if
+        (&& (call $tree.head $n "@inst") (call $tree.is (call $tree.at $n 1) "$borrow"))
+        (then
+          (block
+            (if
+              (i32.eqz $allowed)
+              (then (return (@result.err (call $tree.error $n 202))))
+              (else (nop)))
+            (if
+              (!= (call $tree.len $n) 3)
+              (then (return (@result.err (call $tree.error $n 104))))
+              (else (nop)))
+            (return
+              (@result.ok
+                (call $tree.form $n "@borrow"
+                  (@list.new (ref $tree) (call $tree.at $n 2))))
+            )))
+        (else (nop)))
+      (@let $b (call $list-builder.new<(ref $tree)>)
+        (block
+          (result $result<(ref $tree),(ref $project-error)>)
+          (@for-each $x (struct.get $tree $items $n)
+            (@match (call $walk $x $allowed)
+              (@case err ($e) (return (@result.err $e)))
+              (@case ok ($x) (call $list-builder.push<(ref $tree)> $b $x))))
+          (@result.ok
+            (call $tree.copy $n
+              (struct.get $tree $kind $n)
+              (struct.get $tree $value $n)
+              (call $list-builder.finish<(ref $tree)> $b))))
+      )))
+
+  (func $resource-syntax.prepare
+    (param $root (ref $tree))
+    (result $result<(ref $tree),(ref $project-error)>)
+    (@effect reads writes allocates)
+    (@let
+      (($out (call $list-builder.new<(ref $tree)>))
+       ($uses (call $list-builder.new<i32>)))
+      (block
+        (result $result<(ref $tree),(ref $project-error)>)
+        (@for-each $d (struct.get $tree $items $root)
+          (if
+            (&&
+              (call $tree.head $d "@use")
+              (call $bytes.equal
+                (struct.get $tree $value (call $tree.at $d 1))
+                (@string.bytes "walz:core")))
+            (then
+              (@let $b (call $list-builder.new<(ref $tree)>)
+                (block
+                  (call $list-builder.push<(ref $tree)> $b (call $tree.at $d 1))
+                  (@for $i
+                    (bind $i i32 2)
+                    (while (< $i (call $tree.len $d)))
+                    (step (+ $i 1))
+                    (if
+                      (call $borrow (call $tree.at $d $i))
+                      (then (call $list-builder.push<i32> $uses 1))
+                      (else
+                        (call $list-builder.push<(ref $tree)> $b (call $tree.at $d $i))))
+                  )
+                  (@let $xs (call $list-builder.finish<(ref $tree)> $b)
+                    (if
+                      (> (@list.len (ref $tree) $xs) 1)
+                      (then
+                        (call $list-builder.push<(ref $tree)> $out
+                          (call $tree.form $d "@use" $xs)))
+                      (else (nop))))
+                )))
+            (else (call $list-builder.push<(ref $tree)> $out $d))))
+        (@let $allowed (@list.len i32 (call $list-builder.finish<i32> $uses))
+          (block
+            (result $result<(ref $tree),(ref $project-error)>)
+            (@for-each $d (struct.get $tree $items $root)
+              (if
+                (&& $allowed
+                  (&&
+                    (|| (call $tree.head $d "type") (call $tree.head $d "@type.alias"))
+                    (call $tree.is (call $tree.at $d 1) "$borrow")))
+                (then (return (@result.err (call $tree.error $d 201))))
+                (else (nop))))
+            (call $walk
+              (call $tree.copy $root
+                (struct.get $tree $kind $root)
+                (struct.get $tree $value $root)
+                (call $list-builder.finish<(ref $tree)> $out))
+              $allowed))))
+    )))

@@ -1,0 +1,18 @@
+✔ inferred resource bindings preserve own/borrow identity and drop once (6854.526ms)
+✔ private component resource providers destroy scoped owners without exporting handles (2896.993416ms)
+✔ only the unused async host result copy is retired, while guest result storage stays live (9.944542ms)
+✔ host failure does not allocate or complete a result (1.227417ms)
+✔ a rejected native host task propagates instead of returning an unsettled completion promise (0.525416ms)
+✔ native async world creates future and stream using canonical producers (7016.856125ms)
+✔ native resource own/borrow preserves identity and calls the host destructor once (6934.398958ms)
+✔ resource registry rejects wrong kinds, stale IDs, and foreign task scopes (3.064209ms)
+✔ core: resources close exactly once on every exit (6643.675666ms)
+✔ component: resources close exactly once on every exit (3157.1365ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9953.032958

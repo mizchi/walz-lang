@@ -1,0 +1,134 @@
+(module
+  (@use "walz:core"
+    (type $list)
+    (type $result)
+    (type $list-builder)
+    (func $list-builder.new)
+    (func $list-builder.push)
+    (func $list-builder.finish))
+  (@use "./tree.walz"
+    (type $tree)
+    (type $project-error)
+    (func $tree.at)
+    (func $tree.len)
+    (func $tree.head)
+    (func $tree.is-name)
+    (func $tree.form)
+    (func $tree.error)
+    (func $tree.slice)
+    (func $tree.copy))
+  (@export (func $imports.field) (func $imports.prepare) (func $imports.order))
+  (func $imports.field
+    (param $n (ref $tree))
+    (result (ref null $tree))
+    (@effect allocates)
+    (block
+      (result (ref null $tree))
+      (@for-each $part (struct.get $tree $items $n)
+        (if (call $tree.head $part "import") (then (return $part)) (else (nop))))
+      (ref.null $tree)))
+  ;; Normalize standard external import sugar before source-symbol resolution.
+  (func $imports.prepare
+    (param $root (ref $tree))
+    (result $result<(ref $tree),(ref $project-error)>)
+    (@effect reads writes allocates)
+    (@let $out (call $list-builder.new<(ref $tree)>)
+      (block
+        (result $result<(ref $tree),(ref $project-error)>)
+        (call $list-builder.push<(ref $tree)> $out (call $tree.at $root 0))
+        (@loop $scan
+          (bind $i i32 1)
+          (bind $defined i32 0)
+          (result $result<(ref $tree),(ref $project-error)>)
+          (if
+            (result $result<(ref $tree),(ref $project-error)>)
+            (>= $i (call $tree.len $root))
+            (then
+              (@result.ok
+                (call $tree.copy $root
+                  (struct.get $tree $kind $root)
+                  (struct.get $tree $value $root)
+                  (call $list-builder.finish<(ref $tree)> $out))))
+            (else
+              (@let
+                (($n (call $tree.at $root $i))
+                 ($external (call $tree.head $n "import"))
+                 ($imported
+                   (|| $external
+                     (&&
+                       (call $tree.head $n "func")
+                       (i32.eqz (ref.is_null (call $imports.field $n))))
+                   )))
+                (block
+                  (result $result<(ref $tree),(ref $project-error)>)
+                  (if
+                    (&& $imported $defined)
+                    (then (return (@result.err (call $tree.error $n 228))))
+                    (else (nop)))
+                  (if $external
+                    (then
+                      (block
+                        (if
+                          (i32.eqz
+                            (&&
+                              (= (call $tree.len $n) 4)
+                              (&&
+                                (= (struct.get $tree $kind (call $tree.at $n 1)) 1)
+                                (&&
+                                  (= (struct.get $tree $kind (call $tree.at $n 2)) 1)
+                                  (call $tree.head (call $tree.at $n 3) "func"))))
+                          )
+                          (then (return (@result.err (call $tree.error $n 228))))
+                          (else (nop)))
+                        (@let
+                          (($fn (call $tree.at $n 3))
+                           ($named (call $tree.is-name (call $tree.at $fn 1)))
+                           ($parts (call $list-builder.new<(ref $tree)>)))
+                          (block
+                            (if $named
+                              (then
+                                (call $list-builder.push<(ref $tree)> $parts
+                                  (call $tree.at $fn 1)))
+                              (else (nop)))
+                            (call $list-builder.push<(ref $tree)> $parts
+                              (call $tree.form $n "import"
+                                (@list.new
+                                  (ref $tree)
+                                  (call $tree.at $n 1)
+                                  (call $tree.at $n 2))))
+                            (@for $j
+                              (bind $j i32 (+ 1 $named))
+                              (while (< $j (call $tree.len $fn)))
+                              (step (+ $j 1))
+                              (call $list-builder.push<(ref $tree)> $parts
+                                (call $tree.at $fn $j)))
+                            (call $list-builder.push<(ref $tree)> $out
+                              (call $tree.form $n "func"
+                                (call $list-builder.finish<(ref $tree)> $parts))))
+                        )))
+                    (else (call $list-builder.push<(ref $tree)> $out $n)))
+                  (@recur $scan
+                    (+ $i 1)
+                    (|| $defined (&& (call $tree.head $n "func") (i32.eqz $imported))))
+                ))))
+        ))))
+
+  (func $imports.order
+    (param $functions $list<(ref $tree)>)
+    (result $list<(ref $tree)>)
+    (@effect reads writes allocates)
+    (@let $out (call $list-builder.new<(ref $tree)>)
+      (block
+        (result $list<(ref $tree)>)
+        (@for $pass
+          (bind $pass i32 0)
+          (while (< $pass 2))
+          (step (+ $pass 1))
+          (@for-each $fn $functions
+            (if
+              (= (ref.is_null (call $imports.field $fn)) $pass)
+              (then (call $list-builder.push<(ref $tree)> $out $fn))
+              (else (nop))))
+        )
+        (call $list-builder.finish<(ref $tree)> $out))))
+)

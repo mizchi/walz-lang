@@ -14,6 +14,7 @@ import { instrument, collect } from "./testing/memory.mjs";
 import {describe} from './selfhost/profiling.mjs';
 
 test('profile versions retain their phase meanings',()=>{
+  assert.equal(describe({phase:5,syntaxNodes:1,syntaxAtomHits:1,syntaxFormHits:1}).countersSchema,'walz-selfhost-stats-v5');
   assert.equal(describe({phase:5,limit:0}).countersSchema,'walz-selfhost-stats-v1');
   assert.equal(describe({phase:5,limit:7,layoutRequests:0}).phase,'reparse');
   assert.equal(describe({phase:5,limit:7,layoutRequests:0}).countersSchema,'walz-selfhost-stats-v2');
@@ -111,7 +112,7 @@ for (const backend of ["core", "component"])
       assert.ok(fieldLarge.stats.fieldHits > fieldSmall.stats.fieldHits);
       assert.ok(fieldLarge.stats.typeWork < 4000);
       assert.ok(fieldLarge.stats.syntaxAtomHits > 0);
-      assert.equal(fieldLarge.stats.syntaxNodes+fieldLarge.stats.syntaxAtomHits,fieldLarge.stats.syntaxVisits);
+      assert.equal(fieldLarge.stats.syntaxNodes+fieldLarge.stats.syntaxAtomHits+fieldLarge.stats.syntaxFormHits,fieldLarge.stats.syntaxVisits);
       for (const [name, source, expected] of scalingPrograms) {
         const report = profile(source);
         assert.equal(report.result.tag, "ok", name);
@@ -158,7 +159,7 @@ for (const backend of ["core", "component"])
         await exec('node', ['runtime/selfhost-profile.mjs', input, output, dir]);
         const captured = JSON.parse(await readFile(output));
         assert.equal(captured.schema, 'walz-selfhost-profile-v4');
-        assert.equal(captured.countersSchema, 'walz-selfhost-stats-v4');
+        assert.equal(captured.countersSchema, 'walz-selfhost-stats-v5');
         assert.equal(captured.phase, 'complete');
         assert.ok(captured.cacheHitRates.signature > 0);
         assert.equal(captured.sources[0].sha256, createHash('sha256').update(repeated(10)).digest('hex'));

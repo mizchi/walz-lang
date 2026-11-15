@@ -1,0 +1,249 @@
+(module
+  ;; A checked capability, constructed only after exception-aware ownership proof.
+  (@use "walz:core"
+    (type $list)
+    (type $result)
+    (type $list-builder)
+    (func $list-builder.new)
+    (func $list-builder.push)
+    (func $list-builder.finish))
+  (@use "./tree.walz"
+    (type $tree)
+    (type $project-error)
+    (func $tree.len)
+    (func $tree.is-name)
+    (func $tree.head)
+    (func $tree.at)
+    (func $tree.error)
+    (func $work.snapshot))
+  (@use "./resource-policy.walz"
+    (type $resource-binding)
+    (type $resource-function)
+    (type $resource-value-type)
+    (func $resource-policy.functions))
+  (@use "./resource-hosts.walz"
+    (type $resource-host-contract)
+    (type $resource-host-path))
+  (@use "../checker/resource-loans.walz" (type $resource-loan-event))
+  (@use "./resource-source.walz" (func $resource-source.check-core-tree))
+  (@export
+    (opaque $resource-core-checked)
+    (func $resource-core.check)
+    (func $resource-core.root)
+    (func $resource-core.functions))
+  (type $resource-core-checked
+    (struct
+      (field $root (ref $tree))
+      (field $functions $list<(ref $resource-function)>)))
+  (func $resource-core.root
+    (param $p (ref $resource-core-checked))
+    (result (ref $tree))
+    (@effect pure)
+    (struct.get $resource-core-checked $root $p))
+
+  (func $resource-core.functions
+    (param $p (ref $resource-core-checked))
+    (result $list<(ref $resource-function)>)
+    (@effect pure)
+    (struct.get $resource-core-checked $functions $p))
+
+  (func $event
+    (param $op i32)
+    (result (ref $resource-loan-event))
+    (@effect allocates)
+    (struct.new $resource-loan-event $op 0 0 0 0 0))
+
+  (func $path
+    (param $borrow i32)
+    (param $failure i32)
+    (result (ref $resource-host-path))
+    (@effect reads writes allocates)
+    (@let $out (call $list-builder.new<(ref $resource-loan-event)>)
+      (block
+        (result (ref $resource-host-path))
+        (if $borrow
+          (then
+            (call $list-builder.push<(ref $resource-loan-event)> $out (call $event 6)))
+          (else (nop)))
+        (call $list-builder.push<(ref $resource-loan-event)> $out
+          (call $event (if (result i32) $failure (then 14) (else 9))))
+        (call $list-builder.push<(ref $resource-loan-event)> $out (call $event 11))
+        (struct.new $resource-host-path
+          $failure
+          (call $list-builder.finish<(ref $resource-loan-event)> $out))))
+  )
+
+  (func $contains
+    (param $ps $list<(ref $resource-binding)>)
+    (param $p (ref $resource-binding))
+    (result i32)
+    (@effect pure)
+    (block
+      (result i32)
+      (@for-each $q $ps
+        (if (ref.eq $p $q) (then (return 1)) (else (nop))))
+      0))
+
+  (func $header
+    (param $d (ref $tree))
+    (result (ref null $project-error))
+    (@effect reads writes allocates)
+    (@loop $next
+      (bind $i i32 2)
+      (bind $body i32 0)
+      (result (ref null $project-error))
+      (if
+        (result (ref null $project-error))
+        (= $i (call $tree.len $d))
+        (then (ref.null $project-error))
+        (else
+          (@let
+            (($p (call $tree.at $d $i))
+             ($header
+               (||
+                 (|| (call $tree.head $p "param") (call $tree.head $p "result"))
+                 (||
+                   (call $tree.head $p "export")
+                   (|| (call $tree.head $p "import") (call $tree.head $p "@effect"))))
+             ))
+            (if
+              (result (ref null $project-error))
+              (&& $header $body)
+              (then (call $tree.error $p 104))
+              (else (@recur $next (+ $i 1) (|| $body (i32.eqz $header))))
+            ))))
+    ))
+
+  (func $shape
+    (param $root (ref $tree))
+    (result (ref null $project-error))
+    (@effect reads writes allocates)
+    (block
+      (result (ref null $project-error))
+      (@for $i
+        (bind $i i32 1)
+        (while (< $i (call $tree.len $root)))
+        (step (+ $i 1))
+        (@let $d (call $tree.at $root $i)
+          (block
+            (if
+              (&&
+                (= (struct.get $tree $kind $d) 0)
+                (i32.eqz (&& (= $i 1) (call $tree.is-name $d))))
+              (then (return (call $tree.error $d 230)))
+              (else (nop)))
+            (if
+              (call $tree.head $d "func")
+              (then
+                (@let $error (call $header $d)
+                  (if
+                    (i32.eqz (ref.is_null $error))
+                    (then (return $error))
+                    (else (nop))))
+              )
+              (else (nop))))
+        ))
+      (ref.null $project-error)))
+
+  (func $resource-core.check
+    (param $root (ref $tree))
+    (param $policies $list<(ref $resource-binding)>)
+    (result $result<(ref $resource-core-checked),(ref $project-error)>)
+    (@effect reads writes allocates)
+    (@let $error (call $shape $root)
+      (block
+        (result $result<(ref $resource-core-checked),(ref $project-error)>)
+        (if
+          (i32.eqz (ref.is_null $error))
+          (then (return (@result.err (ref.as_non_null $error))))
+          (else (nop)))
+        (@match (call $resource-policy.functions $root $policies)
+          (@case err ($e) (@result.err $e))
+          (@case ok ($fs)
+            (@let
+              (($out (call $list-builder.new<(ref $resource-host-contract)>))
+               ($seen (call $list-builder.new<(ref $resource-binding)>)))
+              (block
+                (result $result<(ref $resource-core-checked),(ref $project-error)>)
+                (@for-each $f $fs
+                  (@let
+                    (($d (struct.get $resource-function $decl $f))
+                     ($port (struct.get $resource-function $policy $f)))
+                    (block
+                      ;; Raw Core exports cannot carry typed ownership authority.
+                      (@for-each $part (struct.get $tree $items $d)
+                        (if
+                          (call $tree.head $part "export")
+                          (then
+                            (block
+                              (if
+                                (>=
+                                  (struct.get $resource-value-type $mode
+                                    (struct.get $resource-function $result $f))
+                                  3)
+                                (then
+                                  (return (@result.err (call $tree.error $part 228))))
+                                (else (nop)))
+                              (@for-each $ty (struct.get $resource-function $params $f)
+                                (if
+                                  (>= (struct.get $resource-value-type $mode $ty) 3)
+                                  (then
+                                    (return (@result.err (call $tree.error $part 228))))
+                                  (else (nop))))
+                            ))
+                          (else (nop))))
+                      (if
+                        (i32.eqz (ref.is_null $port))
+                        (then
+                          (@let $p (ref.as_non_null $port)
+                            (block
+                              (if
+                                (struct.get $resource-binding $suspends $p)
+                                (then (return (@result.err (call $tree.error $d 228))))
+                                (else (nop)))
+                              ;; One descriptor per retained import (policies are unique).
+                              (if
+                                (&&
+                                  (!= (struct.get $resource-binding $operation $p) 3)
+                                  (i32.eqz
+                                    (call $contains
+                                      (call $work.snapshot<(ref $resource-binding)>
+                                        $seen)
+                                      $p)))
+                                (then
+                                  (block
+                                    (call $list-builder.push<(ref $resource-binding)>
+                                      $seen $p)
+                                    (call
+                                      $list-builder.push<(ref $resource-host-contract)>
+                                      $out
+                                      (struct.new $resource-host-contract
+                                        (struct.get $resource-binding $module $p)
+                                        (struct.get $resource-binding $name $p)
+                                        0
+                                        (@list.new
+                                          (ref $resource-host-path)
+                                          (call $path
+                                            (=
+                                              (struct.get $resource-binding $operation
+                                                $p)
+                                              2)
+                                            0)
+                                          (call $path
+                                            (=
+                                              (struct.get $resource-binding $operation
+                                                $p)
+                                              2)
+                                            1))))
+                                  ))
+                                (else (nop))))
+                          ))
+                        (else (nop))))
+                  ))
+                (@match
+                  (call $resource-source.check-core-tree $root $policies (call $list-builder.finish<(ref $resource-host-contract)> $out))
+                  (@case err ($e) (@result.err $e))
+                  (@case ok ($proof)
+                    (@result.ok (struct.new $resource-core-checked $root $fs))))
+              ))))
+      ))))

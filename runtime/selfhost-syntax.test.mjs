@@ -32,6 +32,10 @@ for(const backend of ['core','component'])
       }
       const fixture=await open('tests/component-fixtures/selfhost-syntax.walz','fixture');
       const atom={value:bytes('i32'),file:1,start:10,end:13};
+      assert.deepEqual(fixture.api.shareForms([{...atom,value:bytes('42')},{...atom,value:bytes('42')}]),{tag:'ok',val:4});fixture.clean();
+      assert.deepEqual(fixture.api.shareForms([{...atom,value:bytes('42')},{...atom,value:bytes('43')}]),{tag:'ok',val:6});fixture.clean();
+      assert.deepEqual(fixture.api.shareForms([{...atom,value:bytes('42')},{...atom,file:2,value:bytes('42')}]),{tag:'ok',val:7});fixture.clean();
+      assert.deepEqual(fixture.api.shareForms([{...atom,value:bytes('42')},{...atom,start:20,end:23,value:bytes('42')}]),{tag:'ok',val:7});fixture.clean();
       const shared=fixture.api.shareAtoms([atom,atom]);fixture.clean();
       assert.equal(shared.tag,'ok');assert.equal(shared.val.nodes,2,'same-origin atoms share one arena node');
       assert.deepEqual(Array.from(shared.val.ids),[0,0]);

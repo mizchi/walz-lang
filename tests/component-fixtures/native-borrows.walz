@@ -1,0 +1,28 @@
+(module
+  (@use "walz:core" (type $borrow) (type $result))
+  (type $File (@resource "test:borrow-lifetimes/host/file" $drop))
+  (import "test:borrow-lifetimes/host" "make"
+    (func $make (result (@resource $File))))
+  (import "test:borrow-lifetimes/host" "read"
+    (func $read (param $f $borrow<$File>) (result i32)))
+  (import "test:borrow-lifetimes/host" "[resource-drop]file"
+    (func $drop (param $f i32)))
+
+  (func $new (export "api-make") (result (@resource $File))
+    (@effect host writes allocates)
+    (call $make))
+  (func $close (export "api-close") (param $f (@resource $File))
+    (@effect host writes)
+    (@resource.close (@move $f)))
+  (func $borrow (export "api-read") (param $f $borrow<$File>) (result i32)
+    (@effect host reads suspends)
+    (call $read $f))
+  (func $twice (export "api-twice") (param $f $borrow<$File>) (result i32)
+    (@effect host reads suspends)
+    (+ (call $read $f) (call $read $f)))
+  (func $rejected (export "api-rejected") (param $f $borrow<$File>)
+    (result $result<i32, i32>) (@effect host reads suspends allocates)
+    (block (result $result<i32, i32>) (drop (call $read $f)) (@result.err 7)))
+  (func $scoped (export "api-scoped") (result i32)
+    (@effect host reads writes allocates suspends)
+    (@using $f (call $make) (call $read $f))))

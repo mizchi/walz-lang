@@ -14,7 +14,7 @@ export function describe(stats) {
   const limits = [null, "instances", "elaboration-work", "traversal-depth", "gc-types", "named-fields", "gc-edges", "rendered-source", "syntax-nodes", "syntax-storage", "syntax-work"];
   const rate = (name) => stats?.[name + "Requests"] ? stats[name + "Hits"] / stats[name + "Requests"] : null;
   return {
-    countersSchema: stats && "syntaxAtomHits" in stats ? "walz-selfhost-stats-v4" : direct ? "walz-selfhost-stats-v3" : stats && "layoutRequests" in stats ? "walz-selfhost-stats-v2" : stats ? "walz-selfhost-stats-v1" : null,
+    countersSchema: stats && "syntaxFormHits" in stats ? "walz-selfhost-stats-v5" : stats && "syntaxAtomHits" in stats ? "walz-selfhost-stats-v4" : direct ? "walz-selfhost-stats-v3" : stats && "layoutRequests" in stats ? "walz-selfhost-stats-v2" : stats ? "walz-selfhost-stats-v1" : null,
     phase: stats ? phases[stats.phase] : "discovery",
     limit: stats ? limits[stats.limit] : null,
     cacheHitRates: Object.fromEntries(["signature", "return", "instance", "alias", "layout", "field"].map((name) => [name, rate(name)])),

@@ -1,0 +1,313 @@
+(module
+  ;; Explicit non-trapping call protocols, supplied by a trusted ABI adapter.
+  (@use "walz:core"
+    (type $bytes)
+    (type $list)
+    (type $result)
+    (type $list-builder)
+    (func $list-builder.new)
+    (func $list-builder.push)
+    (func $list-builder.finish))
+  (@use "../core/bytes.walz" (func $bytes.equal))
+  (@use "./tree.walz" (type $tree) (type $project-error) (func $tree.error))
+  (@use "./resource-policy.walz" (type $resource-binding) (func $resource-policy.valid))
+  (@use "../checker/resource-loans.walz"
+    (type $resource-loan-event)
+    (type $resource-loan-error)
+    (func $resource-loans.certify))
+  (@export
+    (type $resource-host-path)
+    (type $resource-host-contract)
+    (opaque $resource-hosts)
+    (func $resource-hosts.prepare)
+    (func $resource-hosts.find))
+  (type $resource-host-path
+    (struct (field $kind i32) (field $events $list<(ref $resource-loan-event)>)))
+  (@abi.type $resource-host-path (record "kind" "events"))
+  (type $resource-host-contract
+    (struct
+      (field $module $bytes)
+      (field $name $bytes)
+      (field $abi i32)
+      (field $paths $list<(ref $resource-host-path)>)))
+  (@abi.type $resource-host-contract (record "module" "name" "abi" "paths"))
+  (type $Entry
+    (struct
+      (field $binding (ref $resource-binding))
+      (field $contract (ref $resource-host-contract))))
+  (type $resource-hosts (struct (field $entries $list<(ref $Entry)>)))
+  (type $Budget (struct (field $names (mut i32))))
+  (func $same
+    (param $m $bytes)
+    (param $n $bytes)
+    (param $p (ref $resource-binding))
+    (result i32)
+    (@effect pure)
+    (&&
+      (call $bytes.equal $m (struct.get $resource-binding $module $p))
+      (call $bytes.equal $n (struct.get $resource-binding $name $p))))
+
+  (func $binding
+    (param $ps $list<(ref $resource-binding)>)
+    (param $c (ref $resource-host-contract))
+    (result (ref null $resource-binding))
+    (@effect pure)
+    (block
+      (result (ref null $resource-binding))
+      (@for-each $p $ps
+        (if
+          (call $same
+            (struct.get $resource-host-contract $module $c)
+            (struct.get $resource-host-contract $name $c)
+            $p)
+          (then (return $p))
+          (else (nop))))
+      (ref.null $resource-binding)))
+
+  (func $resource-hosts.find
+    (param $h (ref $resource-hosts))
+    (param $p (ref $resource-binding))
+    (result (ref null $resource-host-contract))
+    (@effect pure)
+    (block
+      (result (ref null $resource-host-contract))
+      (@for-each $e (struct.get $resource-hosts $entries $h)
+        (if
+          (ref.eq (struct.get $Entry $binding $e) $p)
+          (then (return (struct.get $Entry $contract $e)))
+          (else (nop))))
+      (ref.null $resource-host-contract)))
+
+  (func $event
+    (param $op i32)
+    (param $a i32)
+    (param $b i32)
+    (param $c i32)
+    (result (ref $resource-loan-event))
+    (@effect allocates)
+    (struct.new $resource-loan-event $op $a $b $c 0 0))
+
+  (func $path
+    (param $root (ref $tree))
+    (param $p (ref $resource-binding))
+    (param $abi i32)
+    (param $path (ref $resource-host-path))
+    (result (ref null $project-error))
+    (@effect reads writes allocates)
+    (@let
+      (($kind (struct.get $resource-host-path $kind $path))
+       ($es (struct.get $resource-host-path $events $path))
+       ($borrow (= (struct.get $resource-binding $operation $p) 2))
+       ($out (call $list-builder.new<(ref $resource-loan-event)>)))
+      (block
+        (result (ref null $project-error))
+        (if
+          (> (@list.len (ref $resource-loan-event) $es) 32)
+          (then (return (call $tree.error $root 150)))
+          (else (nop)))
+        (if
+          (||
+            (= (@list.len (ref $resource-loan-event) $es) 0)
+            (||
+              (i32.gt_u $kind 2)
+              (|| (&& (= $abi 0) (= $kind 2)) (&& (= $abi 1) (= $kind 1))))
+          )
+          (then (return (call $tree.error $root 228)))
+          (else (nop)))
+        (if $borrow
+          (then
+            (call $list-builder.push<(ref $resource-loan-event)> $out
+              (call $event 0 0 0 0)))
+          (else (nop)))
+        (call $list-builder.push<(ref $resource-loan-event)> $out (call $event 3 0 0 0))
+        (if $borrow
+          (then
+            (call $list-builder.push<(ref $resource-loan-event)> $out
+              (call $event 4 0 0 0)))
+          (else (nop)))
+        (@for-each $e $es
+          (@let $op (struct.get $resource-loan-event $op $e)
+            (block
+              (if
+                (||
+                  (||
+                    (!= (struct.get $resource-loan-event $a $e) 0)
+                    (!= (struct.get $resource-loan-event $b $e) 0))
+                  (||
+                    (!= (struct.get $resource-loan-event $c $e) 0)
+                    (||
+                      (!= (struct.get $resource-loan-event $start $e) 0)
+                      (!= (struct.get $resource-loan-event $end $e) 0))))
+                (then (return (call $tree.error $root 228)))
+                (else (nop)))
+              (if
+                (i32.eqz
+                  (||
+                    (= $op 6)
+                    (||
+                      (= $op 7)
+                      (||
+                        (= $op 8)
+                        (|| (= $op 9) (|| (= $op 10) (|| (= $op 11) (= $op 14))))
+                      ))))
+                (then (return (call $tree.error $root 228)))
+                (else (nop)))
+              (if
+                (&&
+                  (|| (= $op 7) (|| (= $op 8) (= $op 10)))
+                  (i32.eqz (struct.get $resource-binding $suspends $p)))
+                (then (return (call $tree.error $root 228)))
+                (else (nop)))
+              (if
+                (&&
+                  (|| (= $op 9) (|| (= $op 10) (= $op 14)))
+                  (!= $op
+                    (if
+                      (result i32)
+                      (= $kind 0)
+                      (then 9)
+                      (else (if (result i32) (= $kind 1) (then 14) (else 10))))
+                  ))
+                (then (return (call $tree.error $root 228)))
+                (else (nop)))
+              (call $list-builder.push<(ref $resource-loan-event)> $out $e))))
+        (if
+          (!=
+            (struct.get $resource-loan-event $op
+              (@list.get
+                (ref $resource-loan-event)
+                $es
+                (- (@list.len (ref $resource-loan-event) $es) 1)))
+            11)
+          (then (return (call $tree.error $root 228)))
+          (else (nop)))
+        (if $borrow
+          (then
+            (call $list-builder.push<(ref $resource-loan-event)> $out
+              (call $event 2 0 0 0)))
+          (else (nop)))
+        (call $list-builder.push<(ref $resource-loan-event)> $out
+          (call $event 12 0 0 0))
+        (@match
+          (call $resource-loans.certify (call $list-builder.finish<(ref $resource-loan-event)> $out))
+          (@case ok ($proof) (ref.null $project-error))
+          (@case err ($e)
+            (call $tree.error $root
+              (if
+                (result i32)
+                (= (struct.get $resource-loan-error $reason $e) 7)
+                (then 150)
+                (else 228))))
+        ))))
+
+  (func $resource-hosts.prepare
+    (param $root (ref $tree))
+    (param $ps $list<(ref $resource-binding)>)
+    (param $cs $list<(ref $resource-host-contract)>)
+    (result $result<(ref $resource-hosts),(ref $project-error)>)
+    (@effect reads writes allocates)
+    (@let
+      (($entries (call $list-builder.new<(ref $Entry)>))
+       ($budget (struct.new $Budget 0)))
+      (block
+        (result $result<(ref $resource-hosts),(ref $project-error)>)
+        (if
+          (||
+            (> (@list.len (ref $resource-binding) $ps) 256)
+            (> (@list.len (ref $resource-host-contract) $cs) 256))
+          (then (return (@result.err (call $tree.error $root 150))))
+          (else (nop)))
+        (@for $i
+          (bind $i i32 0)
+          (while (< $i (@list.len (ref $resource-host-contract) $cs)))
+          (step (+ $i 1))
+          (@let
+            (($c (@list.get (ref $resource-host-contract) $cs $i))
+             ($p (call $binding $ps $c)))
+            (block
+              (if
+                (||
+                  (> (@bytes.len (struct.get $resource-host-contract $module $c)) 65536)
+                  (> (@bytes.len (struct.get $resource-host-contract $name $c)) 65536))
+                (then (return (@result.err (call $tree.error $root 150))))
+                (else (nop)))
+              (struct.set $Budget $names $budget
+                (+
+                  (struct.get $Budget $names $budget)
+                  (+
+                    (@bytes.len (struct.get $resource-host-contract $module $c))
+                    (@bytes.len (struct.get $resource-host-contract $name $c))))
+              )
+              (if
+                (> (struct.get $Budget $names $budget) 1048576)
+                (then (return (@result.err (call $tree.error $root 150))))
+                (else (nop)))
+              (if
+                (>
+                  (@list.len
+                    (ref $resource-host-path)
+                    (struct.get $resource-host-contract $paths $c))
+                  8)
+                (then (return (@result.err (call $tree.error $root 150))))
+                (else (nop)))
+              (if
+                (||
+                  (ref.is_null $p)
+                  (||
+                    (i32.gt_u (struct.get $resource-host-contract $abi $c) 1)
+                    (=
+                      (@list.len
+                        (ref $resource-host-path)
+                        (struct.get $resource-host-contract $paths $c))
+                      0)))
+                (then (return (@result.err (call $tree.error $root 228))))
+                (else (nop)))
+              (@for $j
+                (bind $j i32 0)
+                (while (< $j $i))
+                (step (+ $j 1))
+                (@let $old (@list.get (ref $resource-host-contract) $cs $j)
+                  (if
+                    (&&
+                      (call $bytes.equal
+                        (struct.get $resource-host-contract $module $c)
+                        (struct.get $resource-host-contract $module $old))
+                      (call $bytes.equal
+                        (struct.get $resource-host-contract $name $c)
+                        (struct.get $resource-host-contract $name $old)))
+                    (then (return (@result.err (call $tree.error $root 228))))
+                    (else (nop))))
+              )
+              (@let $p (ref.as_non_null $p)
+                (block
+                  (if
+                    (i32.eqz (call $resource-policy.valid $p))
+                    (then (return (@result.err (call $tree.error $root 228))))
+                    (else (nop)))
+                  (if
+                    (i32.eqz
+                      (||
+                        (= (struct.get $resource-binding $operation $p) 0)
+                        (||
+                          (= (struct.get $resource-binding $operation $p) 2)
+                          (&&
+                            (= (struct.get $resource-binding $operation $p) 1)
+                            (= (struct.get $resource-host-contract $abi $c) 0))))
+                    )
+                    (then (return (@result.err (call $tree.error $root 228))))
+                    (else (nop)))
+                  (@for-each $path (struct.get $resource-host-contract $paths $c)
+                    (@let $e
+                      (call $path $root $p (struct.get $resource-host-contract $abi $c) $path)
+                      (if
+                        (i32.eqz (ref.is_null $e))
+                        (then (return (@result.err (ref.as_non_null $e))))
+                        (else (nop))))
+                  )
+                  (call $list-builder.push<(ref $Entry)> $entries
+                    (struct.new $Entry $p $c))))
+            )))
+        (@result.ok
+          (struct.new $resource-hosts
+            (call $list-builder.finish<(ref $Entry)> $entries))))
+    )))

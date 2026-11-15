@@ -1,0 +1,183 @@
+(module
+  (@use "walz:core" (type $list))
+  (@use "./tree.walz"
+    (type $tree)
+    (func $tree.at)
+    (func $tree.len)
+    (func $tree.eq)
+    (func $tree.head)
+    (func $tree.name))
+  (@export
+    (type $owner-binding)
+    (func $owner-binding.find)
+    (func $owner-binding.locals)
+    (func $owner-facts.nonnull)
+    (func $owner-facts.traps))
+  ;; Immutable lexical types; slot is used only by the availability producer.
+  (type $owner-binding
+    (struct
+      (field $name (ref $tree))
+      (field $type (ref $tree))
+      (field $slot i32)
+      (field $parent (ref null $owner-binding))))
+  (func $owner-binding.find
+    (param $env (ref null $owner-binding))
+    (param $name (ref $tree))
+    (result (ref null $owner-binding))
+    (@effect pure)
+    (@loop $scan
+      (bind $p (ref null $owner-binding) $env)
+      (result (ref null $owner-binding))
+      (if
+        (result (ref null $owner-binding))
+        (ref.is_null $p)
+        (then $p)
+        (else
+          (@let $b (ref.as_non_null $p)
+            (if
+              (result (ref null $owner-binding))
+              (call $tree.eq $name (struct.get $owner-binding $name $b))
+              (then $b)
+              (else (@recur $scan (struct.get $owner-binding $parent $b))))
+          ))))
+  )
+
+  (func $owner-binding.locals
+    (param $fn (ref $tree))
+    (result (ref null $owner-binding))
+    (@effect reads writes allocates)
+    (@loop $scan
+      (bind $i i32 2)
+      (bind $index i32 0)
+      (bind $env (ref null $owner-binding) (ref.null $owner-binding))
+      (result (ref null $owner-binding))
+      (if
+        (result (ref null $owner-binding))
+        (= $i (call $tree.len $fn))
+        (then $env)
+        (else
+          (@let $p (call $tree.at $fn $i)
+            (if
+              (result (ref null $owner-binding))
+              (|| (call $tree.head $p "param") (call $tree.head $p "local"))
+              (then
+                (@let $ty (call $tree.at $p (- (call $tree.len $p) 1))
+                  (@recur $scan
+                    (+ $i 1)
+                    (+ $index 1)
+                    (struct.new $owner-binding
+                      (call $tree.name $p "" $index)
+                      $ty
+                      -1
+                      (if
+                        (result (ref null $owner-binding))
+                        (= (call $tree.len $p) 3)
+                        (then
+                          (struct.new $owner-binding (call $tree.at $p 1) $ty -1 $env))
+                        (else $env))))
+                ))
+              (else (@recur $scan (+ $i 1) $index $env))))
+        ))))
+
+  (func $nonnull-type
+    (param $ty (ref $tree))
+    (result i32)
+    (@effect pure)
+    (&& (call $tree.head $ty "ref") (= (call $tree.len $ty) 2)))
+
+  (func $nonnull-result
+    (param $n (ref $tree))
+    (result i32)
+    (@effect pure)
+    (block
+      (result i32)
+      (@for-each $p (struct.get $tree $items $n)
+        (if
+          (call $tree.head $p "result")
+          (then (return (call $nonnull-type (call $tree.at $p 1))))
+          (else (nop))))
+      0))
+  ;; Facts concern normal completion only. Final Wasm validation checks types.
+  (func $owner-facts.nonnull
+    (param $root (ref $tree))
+    (param $n (ref $tree))
+    (param $env (ref null $owner-binding))
+    (param $depth i32)
+    (result i32)
+    (@effect allocates)
+    (block
+      (result i32)
+      (if (> $depth 128) (then (return 0)) (else (nop)))
+      (if
+        (|| (= (struct.get $tree $kind $n) 0) (call $tree.head $n "local.get"))
+        (then
+          (@let $b
+            (call $owner-binding.find $env (if (result (ref $tree)) (call $tree.head $n "local.get") (then (call $tree.at $n 1)) (else $n)))
+            (return
+              (&&
+                (i32.eqz (ref.is_null $b))
+                (call $nonnull-type
+                  (struct.get $owner-binding $type (ref.as_non_null $b))))
+            )))
+        (else (nop)))
+      (if
+        (call $tree.head $n "@let")
+        (then
+          (return
+            (call $owner-facts.nonnull $root
+              (call $tree.at $n 4)
+              (struct.new $owner-binding
+                (call $tree.at $n 1)
+                (call $tree.at (call $tree.at $n 2) 1)
+                -1
+                $env)
+              (+ $depth 1))))
+        (else (nop)))
+      (if
+        (call $tree.head $n "call")
+        (then
+          (block
+            (@for-each $f (struct.get $tree $items $root)
+              (if
+                (&&
+                  (call $tree.head $f "func")
+                  (call $tree.eq (call $tree.at $n 1) (call $tree.at $f 1)))
+                (then (return (call $nonnull-result $f)))
+                (else (nop))))
+            (return 0)))
+        (else (nop)))
+      (if
+        (call $tree.head $n "ref.cast")
+        (then (return (call $nonnull-type (call $tree.at $n 1))))
+        (else (nop)))
+      (if
+        (||
+          (call $tree.head $n "ref.as_non_null")
+          (||
+            (call $tree.head $n "struct.new")
+            (||
+              (call $tree.head $n "struct.new_default")
+              (||
+                (call $tree.head $n "array.new")
+                (||
+                  (call $tree.head $n "array.new_default")
+                  (||
+                    (call $tree.head $n "array.new_fixed")
+                    (call $tree.head $n "ref.i31"))))
+            )))
+        (then (return 1))
+        (else (nop)))
+      (call $nonnull-result $n)))
+  ;; Explicit reference guards can trap even under catch_all.
+  (func $owner-facts.traps
+    (param $root (ref $tree))
+    (param $n (ref $tree))
+    (param $env (ref null $owner-binding))
+    (result i32)
+    (@effect allocates)
+    (||
+      (|| (call $tree.head $n "unreachable") (call $tree.head $n "ref.cast"))
+      (&&
+        (|| (call $tree.head $n "throw_ref") (call $tree.head $n "ref.as_non_null"))
+        (i32.eqz (call $owner-facts.nonnull $root (call $tree.at $n 1) $env 0))))
+  ))

@@ -1,14 +1,25 @@
-# Self-hosting compiler parts
+# Self-hosted Core compiler
 
 Walz has a source parser, a type/stack checker and a binary backend written in
 Walz. The backend supports integers and a bounded Wasm GC subset, including
 recursive structs/arrays and references. These are bootstrap components. The
 Rust compiler remains the main implementation. A [modular frontend](selfhost-frontend.md)
 adds static modules, fixed forms, effect bounds, minimal core, monomorphization
-and declarative expression macros.
+and declarative expression macros. [Core function imports](selfhost-imports.md)
+cover shared host calls with conservative effects. [Native exceptions](selfhost-exceptions.md)
+add tags, throw/throw_ref and try_table. A [bounded ownership pass](selfhost-ownership.md)
+checks shared-payload boxes before lowering explicit moves. Native exceptional
+modules use a [v2 availability graph](selfhost-ownership-control.md) to check
+catch edges, calls and pending owned operands. An optional
+[resource compiler](selfhost-resource-codegen.md) accepts explicit host policies,
+checks bounded own/borrow and exception paths, then emits synchronous Core calls
+with scoped using cleanup. Separate [host protocol checks](selfhost-resource-hosts.md)
+model suspension and cancellation; executable async resource adapters remain pending.
 This subset compiles its own sources into Core Wasm and passes a
 [two-stage fixed-point gate](selfhost-stages.md). Full ownership/proof/ABI
-lowering remains part of the broader Rust feature-parity work.
+lowering remains part of the broader Rust feature-parity work. The
+[current status matrix](selfhost-parity.md#current-status) separates ordinary
+compilation, optional resource execution and check-only async contracts.
 
 ```text
 Rust compiler ──build──> compiler.wasm
@@ -24,6 +35,10 @@ The output contains Core Wasm functions and, when used, Wasm GC types/instructio
 The compiler itself uses Wasm GC.
 `examples/selfhost/portable.walz` exports `compile`, `check`, `compile-project`,
 `check-project` and `imports`; see the [project API](selfhost-frontend.md#api-and-validation-boundary).
+Resource programs use `compiler.compile-resource-project(files, policies)` from
+`walz/codegen/resource-compiler.walz`, with a separate standalone bridge in
+`examples/selfhost/resource-compiler.walz`. Ordinary `compileProject` does not
+infer host authority. See [the resource build commands](selfhost-resource-codegen.md#build-and-verify).
 AST inspection,
 raw-IR validation, byte-builder misuse and LEB test endpoints live separately in
 `tests/component-fixtures/selfhost.walz`.
@@ -69,10 +84,15 @@ successful compilation and independently validates the bytes first.
 | `walz/checker/checker.walz` | Declarations, names, lexical scopes, inference, lowering and the opaque checked-module API |
 | `walz/checker/stack.walz` | Independent GC/type/operand/control-stack validation of raw IR |
 | `walz/checker/gc-effects.walz` | Conservative mutable GC effect detection and direct-call propagation |
+| `walz/checker/imports.walz` / `exceptions.walz` | Independent Core import and native exception metadata validation |
+| `walz/checker/ownership.walz` / `ownership-graph.walz` | Independent structured and exceptional box-ownership contracts |
+| `walz/checker/resource-loans.walz` | Nominal own/borrow, call resolution and delayed cancellation trace checks |
+| `walz/frontend/resource-*.walz` | Trusted resource policy matching, selected modules, bounded source contracts and synchronous Core lowering |
 | `walz/codegen/encoding.walz` | Canonical unsigned 32-bit and signed 32/64-bit LEB128 |
 | `walz/codegen/types.walz` | GC recursive groups, subtype definitions and value/storage type encoding |
-| `walz/codegen/emit.walz` | Wasm header, type/function/export/code sections and instruction encoding |
-| `walz/codegen/compiler.walz` | Parse → check → optional emit Result pipeline |
+| `walz/codegen/emit.walz` | Wasm header, type/import/function/tag/export/code sections and instruction encoding |
+| `walz/codegen/compiler.walz` | Ordinary parse → check → optional emit Result pipeline |
+| `walz/codegen/resource-compiler.walz` | Optional resource policy/proof → native lowering → independent Core validation → emit pipeline |
 | `walz/core/bytes-builder.walz` | Bounded private mutable GC byte storage; copied immutable publication |
 
 Select parser, checker and compiler APIs through relative `@use` paths. The byte
@@ -189,6 +209,12 @@ labelled loop. A smaller Walz-style example is:
 ```
 
 - One `module`, optionally named, with GC type declarations, functions and native WAT exports.
+- [Core function imports](selfhost-imports.md), including selected static-library
+  imports, checked signatures/names and native function indices. The host supplies
+  implementations; ordinary compilation grants no owned host authority.
+- [Native exceptions](selfhost-exceptions.md): defined tags, throw/throw_ref,
+  try_table, all four catch variants and exception references. Bounded owned
+  control has the narrower [v2 graph contract](selfhost-ownership-control.md).
 - Individual parameters and mutable locals: `(param $name i64)`, `(param i32)`,
   `(local $name i64)` or `(local i32)`. Parameters precede results and locals;
   all declarations precede the body. Grouped declarations are not supported.
@@ -275,7 +301,7 @@ unreachable code. Native `export` is distinct from Walz `@export`.
 
 Unsupported constructs return errors: floats, SIMD, multiple results/block
 parameters, function/external/shared references, descriptor types, abbreviated
-reference spellings such as `anyref`, memories, imports and flat
+reference spellings other than `anyref`/`exnref`, memories, non-function imports and flat
 stack-style WAT. `@use`, multi-binding let and other bounded high-level forms go
 through the [modular frontend](selfhost-frontend.md). The existing Rust compiler
 remains the implementation for features outside that subset. For example, a valid stack-style
@@ -361,12 +387,20 @@ cooperative cancellation point.
 | 224 | Malformed named construction or unsupported curly field group |
 | 225 | Malformed, unsupported, recursive or nonportable source ABI view |
 | 226 | Source ABI view exceeds layout, flat-slot, shape, depth or work limits |
+| 227 | Invalid ownership transfer, unconsumed owner or unsupported owned storage/control |
+| 228 | Invalid Core import, closed owned host boundary or invalid resource policy/port |
+| 229 | Invalid/unsupported native exception or owned control destination |
+| 230 | Unknown native tag; unsupported source form in the resource contract APIs |
 
 ## Verification and next steps
 
 ```sh
 just test-selfhost
 just test-selfhost-e2e
+just test-selfhost-resource-codegen
+just test-selfhost-resource-source
+just test-selfhost-resource-loans
+just test-selfhost-stage
 just test-selfhost-bench
 ```
 
@@ -406,9 +440,11 @@ reference; every measured compilation must reproduce its captured raw bytes.
 The saved timing and browser-size records predate GC and the modular frontend; measure a
 fresh capture before claiming current performance or deployment size.
 
-Next are full ownership/proof and ABI lowering,
-remaining core features, floats/SIMD/multiple results, full recursive type
-equivalence and memories/imports. Those constructs remain rejected until their
+The next resource steps are executable WIT/Component adapters, broader static
+validation and async/cancellation runtime support. Other remaining work includes
+full ownership/proof and ABI lowering, remaining core features,
+floats/SIMD/multiple results, full recursive type equivalence, memories and the
+remaining import kinds. Those constructs remain rejected until their
 checks exist. The current subset's stage-1/stage-2 reproducibility gate is
 implemented; it does not establish full Rust feature parity. See the
 [stage contract](selfhost-stages.md), [frontend scope](selfhost-frontend.md) and [TODO](../TODO.md).

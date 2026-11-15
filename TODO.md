@@ -15,6 +15,7 @@ Checkmarks mean implementation and regression checks are complete; design alone 
 - [x] Inspect memory identities/aliases and make generated ABI-memory accesses explicit; validate Core externref FFI metadata.
 - [x] Node/Chromium checks for values, async bindings, separate instances, normal buffer retirement and native failure isolation.
 - [x] Infer imported resource interfaces and own/borrow identities with instance `@connect`; retain nominal aliases, monomorphized owned exports, canonical drop and scoped exception cleanup. Check Node/Chromium identity, close counts, buffers and host-object reachability. The explicit native WIT backend remains available.
+- [x] Check WIT resource borrow lifetimes across suspension, queued calls and delayed cancellation acknowledgement; reject invalid return/cancel/drop. Retire borrowed JS captures and saved-error stacks in native/inferred adapters. See [the lifetime suite](docs/wit-borrows.md).
 - [x] Add explicit generic source Component constructor arguments, with normalized closed value types, existing constraints and checks, definition sharing, independent instances and concrete WIT. Verify Node/Chromium values, endpoint moves, failures and buffer retirement.
 - [x] Add read-only `@component.type` projections of explicit bindings, preserving ABI scalars, named type ports, shared payload restrictions and resource ownership. Check static modules, constructor phase boundaries, native host-result retirement/rejection and Node/Chromium execution.
 - [x] Add closed visible nominal constructor layouts and staged queries of preceding connections. Preserve opaque/privacy boundaries, phantom identity, ABI annotations, independent instances and resource identity through validated value export ascriptions; check WIT roundtrips, Node and Chromium.
@@ -23,6 +24,64 @@ Checkmarks mean implementation and regression checks are complete; design alone 
 See [Component composition](docs/component-composition.md) for contracts and current limits.
 
 ## Self-hosting compiler parts
+
+- [x] First ownership increment: shared non-unit boxes, explicit moves/close/own
+  match, calls/returns and branch joins. Check an independent v1 kernel before
+  marker erasure; compare with Lean, Rust, both adapters and self-built stages.
+  See [the supported contract](docs/selfhost-ownership.md).
+- [x] Connect structured loop/recur extraction to the v1 ownership kernel;
+  retain typed simultaneous updates, nested contexts and checked normal exits.
+  Expand for/for-each before checking conditions, bodies and backedges.
+- [x] Core function import foundation: signatures, names, index space, both WAT
+  spellings, selected libraries, unknown effects, independent IR validation and
+  binary sections. Keep ownership/host boundaries closed. See
+  [the contract](docs/selfhost-imports.md).
+- [x] Native exception foundation: tags, throw/throw_ref, try_table catches and
+  exception references, independent IR checks and binary emission. Keep bounded
+  effects conservative and owned exceptional paths closed. See
+  [the contract](docs/selfhost-exceptions.md).
+- [x] Port the v2 ownership graph and bounded native exception/control producer:
+  validate joins/backedges, catch edges, escaping calls and pending owned
+  operands against the unchanged Lean contract. Share owner-set/type helpers.
+  See [the contract](docs/selfhost-ownership-control.md).
+- [x] Native numeric control and typed non-null rethrow precision, including
+  structured-loop frame counts and separate explicit-trap call summaries.
+- [x] Independent resource-loan trace kernel: own/move/drop, shared/reborrowed
+  handles, nominal identity, suspension, return and delayed cancellation
+  resolution. Compare 710 traces with an executable Lean model, standard
+  Canonical ABI witnesses, both transports, Chromium and self-compiled output.
+  See [the contract and limits](docs/selfhost-resource-loans.md).
+- [x] Check-only resource source extraction for bounded normal paths: typed WIT
+  policy/destructor matching, using/move/close, reborrowed direct calls,
+  suspension and both branch arms. Check types/effects, original diagnostics,
+  Lean traces, Rust shared cases, both transports and self-compiled output.
+  See [source contracts](docs/selfhost-resource-source.md).
+- [x] Owned helper results with exact output-owner contracts, and selected static
+  resource modules with aliases/reexports, private visibility, destructor
+  dependencies and original file diagnostics. Compare Lean, Rust, both
+  transports, Chromium and self-compiled bridges.
+- [x] Bounded explicit resource exception paths: unit tags, named native catches,
+  borrowed call failure/resolution, scoped using cleanup, pending owned operands
+  and typed control results. Compare Lean traces, native control witnesses,
+  both transports, Chromium and self-compiled output.
+- [x] Explicit non-trapping host protocols: validate call/borrow retirement before
+  replay, distinguish Core exceptions from Component cancellation, unwind active
+  source scopes, retain return/cancel races, and check module aliases. Compare
+  Lean, Canonical ABI witnesses, both transports, Chromium and self-built output.
+  See [the supplied-protocol contract](docs/selfhost-resource-hosts.md).
+- [x] Optional synchronous Core resource compiler with explicit host policies:
+  prove exception paths before handle erasure, emit using cleanup/catch transfers,
+  validate Core IR, and execute real host registries through both transports,
+  Chromium and self-built stages. Keep async and raw own/borrow exports closed.
+  See [the implementation and limits](docs/selfhost-resource-codegen.md).
+- [ ] Next: executable WIT/resource ABI adapters that implement the checked host
+  protocols, cancellation before start, post-return/canonical buffer lifetimes
+  and richer WIT result/endpoint carriers. Keep unmodeled traps outside recovery.
+- [ ] Separate static resource checking from path enumeration before accepting
+  entirely unreachable continuations, always-abrupt initializers/conditions,
+  non-final throwing arguments, payload tags and exception references.
+- [ ] Then: async/task cancellation, followed by WIT/Component output and checked
+  resource adapters in the self-hosted compiler.
 
 - [x] Cache concrete layouts/fields and replace transitive closure with sparse
   iterative SCC ordering, retaining group/parent constraints and finite budgets.

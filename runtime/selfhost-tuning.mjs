@@ -79,6 +79,7 @@ async function compare(before,after,inputs,output,samples){
       speedup:report.speedup,beforeMs:report.before.medianMs,afterMs:report.after.medianMs,
       beforeNodes:report.before.stats?.syntaxNodes,afterNodes:report.after.stats?.syntaxNodes,
       atomHits:report.after.stats?.syntaxAtomHits??null,
+      formHits:report.after.stats?.syntaxFormHits??null,
       beforePhase:report.before.phase,afterPhase:report.after.phase,regression});
     console.log(c.name+': '+(report.speedup===null?'timing withheld':report.speedup.toFixed(2)+'x'));
   }

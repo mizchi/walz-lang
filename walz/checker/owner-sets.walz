@@ -1,0 +1,105 @@
+(module
+  (@use "walz:core"
+    (type $list)
+    (type $list-builder)
+    (func $list-builder.new)
+    (func $list-builder.push)
+    (func $list-builder.finish))
+  (@export
+    (func $owners.contains)
+    (func $owners.equal)
+    (func $owners.add)
+    (func $owners.remove)
+    (func $owners.canonical))
+  (func $owners.contains
+    (param $xs $list<i32>)
+    (param $id i32)
+    (result i32)
+    (@effect pure)
+    (block
+      (result i32)
+      (@for-each $x $xs
+        (if (= $x $id) (then (return 1)) (else (nop))))
+      0))
+
+  (func $owners.equal
+    (param $xs $list<i32>)
+    (param $ys $list<i32>)
+    (result i32)
+    (@effect pure)
+    (block
+      (result i32)
+      (if (!= (@list.len i32 $xs) (@list.len i32 $ys)) (then (return 0)) (else (nop)))
+      (@for $i
+        (bind $i i32 0)
+        (while (< $i (@list.len i32 $xs)))
+        (step (+ $i 1))
+        (if
+          (!= (@list.get i32 $xs $i) (@list.get i32 $ys $i))
+          (then (return 0))
+          (else (nop))))
+      1))
+
+  (func $owners.canonical
+    (param $xs $list<i32>)
+    (result i32)
+    (@effect pure)
+    (@loop $scan
+      (bind $i i32 0)
+      (bind $last i32 -1)
+      (result i32)
+      (if
+        (result i32)
+        (= $i (@list.len i32 $xs))
+        (then 1)
+        (else
+          (@let $x (@list.get i32 $xs $i)
+            (if
+              (result i32)
+              (|| (<= $x $last) (>= $x 4096))
+              (then 0)
+              (else (@recur $scan (+ $i 1) $x))))
+        ))))
+
+  (func $owners.add
+    (param $xs $list<i32>)
+    (param $id i32)
+    (result $list<i32>)
+    (@effect reads writes allocates)
+    (@let $out (call $list-builder.new<i32>)
+      (block
+        (result $list<i32>)
+        (@loop $scan
+          (bind $i i32 0)
+          (bind $inserted i32 0)
+          (if
+            (= $i (@list.len i32 $xs))
+            (then
+              (if
+                (i32.eqz $inserted)
+                (then (call $list-builder.push<i32> $out $id))
+                (else (nop))))
+            (else
+              (@let $x (@list.get i32 $xs $i)
+                (block
+                  (if
+                    (&& (i32.eqz $inserted) (< $id $x))
+                    (then (call $list-builder.push<i32> $out $id))
+                    (else (nop)))
+                  (call $list-builder.push<i32> $out $x)
+                  (@recur $scan (+ $i 1) (|| $inserted (< $id $x))))
+              ))))
+        (call $list-builder.finish<i32> $out))))
+
+  (func $owners.remove
+    (param $xs $list<i32>)
+    (param $id i32)
+    (result $list<i32>)
+    (@effect reads writes allocates)
+    (@let $out (call $list-builder.new<i32>)
+      (block
+        (result $list<i32>)
+        (@for-each $x $xs
+          (if (!= $x $id) (then (call $list-builder.push<i32> $out $x)) (else (nop))))
+        (call $list-builder.finish<i32> $out))))
+)

@@ -299,3 +299,161 @@ for (const backend of ["core", "component"])
     expect(result.rec.stats.heapInstances).toBe(192);
     expect(result.live).toBe(0);
   });
+
+for(const backend of ['core','component'])test(`${backend}: Core import boundaries work in Chromium`,async({page})=>{
+ await page.goto(`/${backend}/`);
+ const report=await page.evaluate(async()=>{
+  const {instantiate}=await import(new URL('selfhost/index.js',location.href));
+  const {importPrograms,importInvalid,importHost}=await import('/imports.mjs');
+  let arena;
+  const value=await instantiate({instantiateCore:async(m,imports)=>{
+   const instance=await WebAssembly.instantiate(m,imports);if(instance.exports.live)arena=instance.exports;return instance;
+  }}),{api}=value;let positive=0,negative=0;
+  const files=source=>[{path:'main.walz',source:new TextEncoder().encode(source)}];
+  const inventory=api.inventoryProject(files(importPrograms[0][1]));
+  if(inventory.result.tag!=='ok'||inventory.functions.length!==1)throw new Error('defined-function import inventory');
+  for(const[name,source,expected]of importPrograms){
+   const r=api.compileProject(files(source));if(r.tag!=='ok')throw new Error(name+JSON.stringify(r));
+   const {instance}=await WebAssembly.instantiate(r.val,importHost());if(instance.exports.f()!==expected)throw new Error(name);positive++;
+  }
+  for(const[name,source,code,projectCode=code]of importInvalid){
+   const r=api.compileProject(files(source));if(r.tag!=='err'||r.val.code!==projectCode)throw new Error(name+JSON.stringify(r));negative++;
+  }
+  return {positive,negative,clean:arena.live()===0};
+ });
+ expect(report).toEqual({positive:10,negative:15,clean:true});
+});
+for(const backend of ['core','component'])test(`${backend}: native exceptions validate and execute in Chromium`,async({page})=>{
+ await page.goto(`/${backend}/`);
+ const result=await page.evaluate(async()=>{
+  const {exceptionPrograms,exceptionProjects,exceptionInvalid}=await import('/exceptions.mjs');
+  const {instantiate}=await import(new URL('selfhost/index.js',location.href));
+  let arena;const {api}=await instantiate({instantiateCore:async(m,imports)=>{const instance=await WebAssembly.instantiate(m,imports);if(instance.exports.live)arena=instance.exports;return instance;}});
+  const encode=s=>new TextEncoder().encode(s),failures=[];
+  const cases=[...exceptionPrograms.map(([n,s,e])=>[n,[['main.walz',s]],e]),...exceptionProjects];
+  for(const[name,files,expected]of cases){
+   const r=api.compileProject(files.map(([path,source])=>({path,source:encode(source)})));
+   if(r.tag!=='ok'){failures.push([name,r.val]);continue;}
+   try{const {instance}=await WebAssembly.instantiate(r.val);let trapped=false,actual;
+    try{actual=instance.exports.f();}catch(error){if(!(error instanceof WebAssembly.RuntimeError))throw error;trapped=true;}
+    if(expected==='trap'?!trapped:trapped||actual!==expected)failures.push([name,'wrong result']);
+   }catch(error){failures.push([name,String(error)]);}
+  }
+  for(const[name,source,code,projectCode=code]of exceptionInvalid){const r=api.compileProject([{path:'main.walz',source:encode(source)}]);if(r.tag!=='err'||r.val.code!==projectCode)failures.push([name,r]);}
+  return {failures,live:arena.live()};
+ });
+ expect(result).toEqual({failures:[],live:0});
+});
+for(const backend of ['core','component'])test(`${backend}: exceptional ownership contracts work in Chromium`,async({page})=>{
+ await page.goto(`/${backend}/`);
+ const result=await page.evaluate(async()=>{
+  const {ownershipControlPrograms,ownershipControlInvalid}=await import('/ownership-control.mjs');
+  const {instantiate}=await import(new URL('selfhost/index.js',location.href));
+  let arena;const {api}=await instantiate({instantiateCore:async(m,i)=>{const x=await WebAssembly.instantiate(m,i);if(x.exports.live)arena=x.exports;return x;}});
+  const failures=[],compile=s=>api.compileProject([{path:'main.walz',source:new TextEncoder().encode(s)}]);
+  for(const[name,source,expected]of ownershipControlPrograms){const r=compile(source);if(r.tag!=='ok'){failures.push([name,r.val]);continue;}
+   try{const {instance}=await WebAssembly.instantiate(r.val);if(instance.exports.f()!==expected)failures.push([name,'wrong result']);}catch(error){failures.push([name,String(error)]);}}
+  for(const[name,source,code]of ownershipControlInvalid){const r=compile(source);if(r.tag!=='err'||r.val.code!==code)failures.push([name,r]);}
+  return {failures,live:arena.live()};
+ });
+ expect(result).toEqual({failures:[],live:0});
+});
+
+for(const backend of ['core','component'])test(`${backend}: numeric labels and typed rethrow work in Chromium`,async({page})=>{
+ await page.goto(`/${backend}/`);
+ const result=await page.evaluate(async()=>{
+  const {ownershipPrecisionPrograms,ownershipPrecisionInvalid}=await import('/ownership-precision.mjs');
+  const {instantiate}=await import(new URL('selfhost/index.js',location.href));
+  let arena;const {api}=await instantiate({instantiateCore:async(m,i)=>{const x=await WebAssembly.instantiate(m,i);if(x.exports.live)arena=x.exports;return x;}});
+  const failures=[],compile=s=>api.compileProject([{path:'main.walz',source:new TextEncoder().encode(s)}]);
+  for(const[name,source,expected]of ownershipPrecisionPrograms){const r=compile(source);if(r.tag!=='ok'){failures.push([name,r.val]);continue;}
+   try{const {instance}=await WebAssembly.instantiate(r.val);if(expected==='trap'){let trapped=false;try{instance.exports.f();}catch(error){if(!(error instanceof WebAssembly.RuntimeError))throw error;trapped=true;}if(!trapped)failures.push([name,'expected trap']);}else if(instance.exports.f()!==expected)failures.push([name,'wrong result']);}catch(error){failures.push([name,String(error)]);}}
+  for(const[name,source,code]of ownershipPrecisionInvalid){const r=compile(source);if(r.tag!=='err'||r.val.code!==code)failures.push([name,r]);}
+  return {failures,live:arena.live()};
+ });
+ expect(result).toEqual({failures:[],live:0});
+});
+
+for(const backend of ['core','component'])test(`${backend}: resource loan contracts work in Chromium`,async({page})=>{
+ await page.goto(`/${backend}/`);
+ const result=await page.evaluate(async()=>{
+  const {resourceLoanCases,resourceOutputCases}=await import('/resource-loans.mjs');
+  const {resourceExceptionalLoanCases}=await import('/resource-exceptions.mjs');
+  const answers=await(await fetch('/resource-loans-answers.json')).json();
+  const outputAnswers=await(await fetch('/resource-outputs-answers.json')).json();
+  const exceptionAnswers=await(await fetch('/resource-exceptions-answers.json')).json();
+  const {instantiate}=await import(new URL('loans/index.js',location.href));
+  let arena;const {api}=await instantiate({instantiateCore:async(m,i)=>{const x=await WebAssembly.instantiate(m,i);if(x.exports.live)arena=x.exports;return x;}});
+  const failures=[];let checked=0;
+  for(const[index,[name,events,expected]]of resourceLoanCases.entries()){
+   const r=api.certify(events);
+   if((r.tag==='ok')!==answers[index])failures.push([name,r]);
+   if(expected!==null&&answers[index]!==expected)failures.push([name,'oracle sanity']);
+   if(arena.live()!==0)failures.push([name,'live ABI allocation']);
+   checked++;
+  }
+  let outputsChecked=0;
+  for(const[index,[name,events,outputs,expected]]of resourceOutputCases.entries()){
+   const r=api.certifyOutputs(events,outputs);
+   if((r.tag==='ok')!==outputAnswers[index])failures.push([name,r]);
+   if(expected!==null&&outputAnswers[index]!==expected)failures.push([name,'output oracle sanity']);
+   if(arena.live()!==0)failures.push([name,'live output ABI allocation']);
+   outputsChecked++;
+  }
+  let exceptionsChecked=0;
+  for(const[index,[name,events,expected]]of resourceExceptionalLoanCases.entries()){
+   const r=api.certify(events);
+   if((r.tag==='ok')!==exceptionAnswers[index]||exceptionAnswers[index]!==expected)failures.push([name,r]);
+   if(arena.live()!==0)failures.push([name,'live exceptional ABI allocation']);
+   exceptionsChecked++;
+  }
+  return {failures,checked,outputsChecked,exceptionsChecked};
+ });
+ expect(result).toEqual({failures:[],checked:710,outputsChecked:2857,exceptionsChecked:11});
+});
+
+for(const backend of ['core','component'])test(`${backend}: typed resource source contracts work in Chromium`,async({page})=>{
+ await page.goto(`/${backend}/`);
+ const result=await page.evaluate(async()=>{
+  const {resourceSourcePolicy,resourceSourcePrograms,resourceSourceInvalid,resourceSourceProjects,resourceSourceProjectInvalid}=await import('/resource-source.mjs');
+  const {resourceExceptionalPrograms,resourceExceptionalInvalid,resourceExceptionalProjects}=await import('/resource-exceptions.mjs');
+  const {resourceHostPrograms,resourceHostInvalid,resourceHostContractInvalid,resourceHostProjects,resourceHostCanonical,nativeHostContracts}=await import('/resource-hosts.mjs');
+  const {instantiate}=await import(new URL('resource-source/index.js',location.href));
+  let arena;const {api}=await instantiate({instantiateCore:async(m,i)=>{const x=await WebAssembly.instantiate(m,i);if(x.exports.live)arena=x.exports;return x;}});
+  const bytes=s=>new TextEncoder().encode(s),policy=resourceSourcePolicy.map(p=>({...p,module:bytes(p.module),name:bytes(p.name),identity:bytes(p.identity)}));
+  const failures=[];
+  const hosts=xs=>xs.map(x=>({...x,module:bytes(x.module),name:bytes(x.name)}));
+  for(const[name,source,contracts,expected]of resourceHostPrograms){const r=api.checkHosts(bytes(source),policy,hosts(contracts));if(r.tag!=='ok')failures.push([name,r]);else{const got=[...new Set(r.val.paths.filter(p=>new TextDecoder().decode(p.function)==='$main').map(p=>p.completion))].sort();if(JSON.stringify(got)!==JSON.stringify(expected))failures.push([name,'wrong host completion',got]);}if(arena.live()!==0)failures.push([name,'live host ABI allocation']);}
+  for(const[name,source,contracts,code]of [...resourceHostInvalid,...resourceHostContractInvalid.map(([n,h,c])=>[n,resourceSourcePrograms[0][1],h,c])]){const r=api.checkHosts(bytes(source),policy,hosts(contracts));if(r.tag!=='err'||r.val.code!==code)failures.push([name,r]);if(arena.live()!==0)failures.push([name,'live rejected host ABI allocation']);}
+  for(const[name,files,contracts]of resourceHostProjects){const r=api.checkProjectHosts(files.map(([path,source])=>({path,source:bytes(source)})),policy,hosts(contracts));if(r.tag!=='ok')failures.push([name,r]);else if(!r.val.paths.some(p=>p.completion===(name.includes('cancel')?3:2)))failures.push([name,'missing linked host outcome']);if(arena.live()!==0)failures.push([name,'live project host ABI allocation']);}
+  for(const[mode,path,accepted]of resourceHostCanonical){const r=api.checkHosts(bytes(resourceSourcePrograms[0][1]),policy,hosts([{...nativeHostContracts[0],paths:[path]}]));if((r.tag==='ok')!==accepted)failures.push(['canonical '+mode,r]);if(arena.live()!==0)failures.push([mode,'live canonical host ABI allocation']);}
+  for(const[name,source]of resourceSourcePrograms){const r=api.check(bytes(source),policy);if(r.tag!=='ok')failures.push([name,r]);if(arena.live()!==0)failures.push([name,'live ABI allocation']);}
+  for(const[name,source,expected]of resourceExceptionalPrograms){const r=api.check(bytes(source),policy);if(r.tag!=='ok')failures.push([name,r]);else{const got=[...new Set(r.val.paths.filter(p=>new TextDecoder().decode(p.function)==='$main').map(p=>p.exception>=0))].sort();if(JSON.stringify(got)!==JSON.stringify(expected))failures.push([name,'wrong completion',got]);}if(arena.live()!==0)failures.push([name,'live exceptional source ABI allocation']);}
+  for(const[name,source,code]of [...resourceSourceInvalid,...resourceExceptionalInvalid]){const r=api.check(bytes(source),policy);if(r.tag!=='err'||r.val.code!==code)failures.push([name,r]);if(arena.live()!==0)failures.push([name,'live ABI allocation']);}
+  for(const[name,files]of [...resourceSourceProjects,...resourceExceptionalProjects]){const r=api.checkProject(files.map(([path,source])=>({path,source:bytes(source)})),policy);if(r.tag!=='ok')failures.push([name,r]);else for(const p of r.val.paths)if(p.files.length!==p.events.length||p.files.some(i=>i<0||i>=files.length))failures.push([name,'invalid event origins']);if(arena.live()!==0)failures.push([name,'live project ABI allocation']);}
+  for(const[name,files,code]of resourceSourceProjectInvalid){const r=api.checkProject(files.map(([path,source])=>({path,source:bytes(source)})),policy);if(r.tag!=='err'||r.val.code!==code)failures.push([name,r]);if(arena.live()!==0)failures.push([name,'live rejected project ABI allocation']);}
+  return {failures};
+ });
+ expect(result).toEqual({failures:[]});
+});
+
+for(const backend of ['core','component'])test(`${backend}: resource programs compile and clean up in Chromium`,async({page})=>{
+ await page.goto(`/${backend}/`);
+ const result=await page.evaluate(async()=>{
+  const {resourceCorePolicy,resourceCorePrograms,resourceCoreInvalid,resourceCoreProjects}=await import('/resource-codegen.mjs');
+  const {exerciseResourceCore}=await import('/resource-core-host.mjs');
+  const {instantiate}=await import(new URL('resource-compiler/index.js',location.href));
+  let arena;const v=await instantiate({instantiateCore:async(m,i)=>{const x=await WebAssembly.instantiate(m,i);if(x.exports.live)arena=x.exports;return x;}});
+  const bytes=s=>new TextEncoder().encode(s),lower=ps=>ps.map(p=>({...p,module:bytes(p.module),name:bytes(p.name),identity:bytes(p.identity)}));
+  const failures=[];let checked=0,executions=0;
+  for(const[name,input,expected,caught]of [...resourceCorePrograms.map(([n,s,e,c])=>[n,[['main.walz',s]],e,c]),...resourceCoreProjects]){
+   const ps=resourceCorePolicy.map(p=>typeof expected==='bigint'&&p.name==='read'?{...p,result:2}:p);
+   const r=v.api.compileResourceProject(input.map(([path,source])=>({path,source:bytes(source)})),lower(ps));
+   if(r.tag!=='ok')failures.push([name,r]);else try{if(!WebAssembly.validate(r.val))throw new Error('invalid Core Wasm');executions+=await exerciseResourceCore(r.val,expected,caught);}catch(e){failures.push([name,String(e)]);}
+   if(arena.live()!==0)failures.push([name,'live compiler ABI allocation']);checked++;
+  }
+  for(const[name,source,code]of resourceCoreInvalid){const r=v.api.compileResourceProject([{path:'main.walz',source:bytes(source)}],lower(resourceCorePolicy));if(r.tag!=='err'||r.val.code!==code)failures.push([name,r]);if(arena.live()!==0)failures.push([name,'live rejected ABI allocation']);}
+  return {failures,checked,executions,expected:resourceCorePrograms.length+resourceCoreProjects.length};
+ });
+ expect(result.failures).toEqual([]);expect(result.checked).toBe(result.expected);expect(result.executions).toBe(result.expected*15);
+});

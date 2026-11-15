@@ -109,10 +109,15 @@
                           (result i32)
                           (call $node.is $n "none")
                           (then -23)
-                          (else -1000))))
-                  ))))
-          ))))
-  )
+                          (else
+                            (if
+                              (result i32)
+                              (call $node.is $n "exn")
+                              (then -24)
+                              (else -1000))))
+                      ))))
+              ))))
+      )))
 
   (func $named
     (param $e (ref $type-env))
@@ -167,6 +172,8 @@
     (@effect reads)
     (block
       (result i32)
+      (if (call $node.is $n "exnref") (then (return (call $ir.ref -24 1))) (else (nop)))
+      (if (call $node.is $n "anyref") (then (return (call $ir.ref -18 1))) (else (nop)))
       (if (call $node.is $n "i32") (then (return 127)) (else (nop)))
       (if (call $node.is $n "i64") (then (return 126)) (else (nop)))
       (if

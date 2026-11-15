@@ -29,12 +29,15 @@ cast、array fill/copyに対応します。不変値の構築・読取りはpure
 non-null letはnullableな実localと、検査された字句スコープの初期化を使います。
 
 参照の照合は宣言indexと親の関係を使います。再帰型の完全な同値判定は未実装なので、
-有効なWasmを拒否する場合もあります。浮動小数点・SIMD・import・関数／外部参照・
-完全なeffect/所有権/proof検査は未対応です。
+有効なWasmを拒否する場合もあります。浮動小数点・SIMD・関数／外部参照・
+完全なeffect/所有権/proof検査は未対応です。Core関数importとnative例外のメタデータ・
+オペランド・catch先を独立に検証し、限定したbox所有権をマーカー除去前に検査します。
 別の[frontend](../../docs/selfhost-frontend.md)が静的モジュール・固定構文・最小core・
 上限付きの型／関数ジェネリクスと、独立して型照会を検査する衛生的なマクロを展開し、この独立したvalidatorへ渡します。
 明示localはdefaultableな
 型に限定し、non-null localは初期化解析を追加するまで拒否します。
+
+- `resource-loans.walz` はnominalなown/borrow・再borrow・遅延する取消し完了を含むresourceトレースを検査する。[ソース抽出](../../docs/selfhost-resource-source.md)と任意で利用する[Core resourceコンパイラ](../../docs/selfhost-resource-codegen.md)が、同期ハンドルへの変換前にこの検査を使う。非同期契約の検査は取消しを実行するものではなく、WIT/Component adapter生成も未対応。[トレースの規約](../../docs/selfhost-resource-loans.md)を参照。
 
 ```sh
 just build-selfhost

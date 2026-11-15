@@ -1,0 +1,17 @@
+(module
+  (@use "walz:core" (type $bytes) (type $list) (type $result))
+  (@use "../../walz/checker/ir.walz" (type $import-ir) (type $function-ir)
+    (type $instruction-ir) (type $export-ir))
+  (@use "../../walz/parser/diagnostic.walz" (type $diagnostic))
+  (@use "../../walz/checker/checker.walz" (func $checker.validate-gc-imports))
+  (@use "../../walz/checker/ir.walz" (type $gc-type-ir))
+  (@use "../../walz/codegen/emit.walz" (func $codegen.emit))
+  (func $validate (export "validate")
+    (param $imports $list<(ref $import-ir)>) (param $params $list<i32>)
+    (param $locals $list<i32>) (param $result i32) (param $body $list<(ref $instruction-ir)>)
+    (result $result<$bytes,(ref $diagnostic)>) (@effect reads writes allocates)
+    (@match (call $checker.validate-gc-imports (@list.new (ref $gc-type-ir)) $imports
+        (@list.new (ref $function-ir) (struct.new $function-ir $params $locals $result $body 0 1))
+        (@list.new (ref $export-ir) (struct.new $export-ir (@string.bytes "f") 0)))
+      (@case err ($error) (@result.err $error))
+      (@case ok ($checked) (@result.ok (call $codegen.emit $checked))))))

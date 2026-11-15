@@ -40,7 +40,13 @@ large decoded strings and imported definitions. The origin map and construction
 state do not escape the compilation request.
 
 Short atoms (at most 64 bytes) may share an index only when their complete byte
-value, file, start and end match. Forms and decoded strings are not interned.
+value, file, start and end match. Flat forms with at most four short atom children
+can also share, provided the parent and every child have the same bytes and full
+source identity. The internal ordinary-form marker is normalized before this
+comparison. Nested forms and decoded strings are not interned. Form lookup runs
+after visiting every child; hits cannot skip the logical visit budget or merge
+runtime evaluation. This sharing keeps the compiler with Core-import support
+within the original 262,144-node arena bound.
 The request-local hash table grows geometrically, checks full equality after
 hashing, and is bounded by the node budget. Sharing does not evaluate or merge
 instructions or nominal declarations. Every logical visit, including a cache
@@ -54,7 +60,8 @@ structure and instructions remain errors. Atoms do not allocate child builders.
 ## Profiling and regression gates
 
 Profiler v3 adds `syntaxNodes` and `syntaxStorage`; v4 adds `syntaxVisits` and
-`syntaxAtomHits`. Storage is logical charged
+`syntaxAtomHits`; v5 adds `syntaxFormHits` separately. Completed conversions satisfy
+`syntaxNodes + syntaxAtomHits + syntaxFormHits == syntaxVisits`. Storage is logical charged
 storage, not a measurement of GC heap use. These counters describe the main
 module arena; separate query-probe validations do not overwrite them.
 `renderedBytes` is zero during normal

@@ -2,3 +2,5 @@
 benches/fixtures/frontend-v*/** whitespace=-blank-at-eol
 # Captured test output is verbatim evidence, including whitespace from runners.
 docs/memory/**/*.log whitespace=-blank-at-eol,-blank-at-eof
+# Preserve the upstream test fixture license verbatim.
+tests/component-fixtures/canonical-borrows.LICENSE whitespace=-blank-at-eof

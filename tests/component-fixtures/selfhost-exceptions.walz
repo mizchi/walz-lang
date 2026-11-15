@@ -1,0 +1,41 @@
+(module
+  (@use "walz:core" (type $bytes) (type $list) (type $result))
+  (@use "../../walz/checker/ir.walz"
+    (type $tag-ir)
+    (type $try-ir)
+    (type $catch-ir)
+    (type $gc-type-ir)
+    (type $import-ir)
+    (type $function-ir)
+    (type $instruction-ir)
+    (type $export-ir))
+  (@use "../../walz/parser/diagnostic.walz" (type $diagnostic))
+  (@use "../../walz/checker/checker.walz" (func $checker.validate-exceptions))
+  (@use "../../walz/checker/exceptions.walz" (func $exceptions.work))
+  (@use "../../walz/codegen/emit.walz" (func $codegen.emit))
+  (func $validate
+    (export "validate")
+    (param $tags $list<(ref $tag-ir)>)
+    (param $tables $list<(ref $try-ir)>)
+    (param $result i32)
+    (param $body $list<(ref $instruction-ir)>)
+    (param $tag-exports $list<(ref $export-ir)>)
+    (result $result<$bytes,(ref $diagnostic)>)
+    (@effect reads writes allocates)
+    (@match
+      (call $checker.validate-exceptions (@list.new (ref $gc-type-ir)) (@list.new (ref $import-ir)) $tags $tables (@list.new (ref $function-ir) (struct.new $function-ir (@list.new i32) (@list.new i32) $result $body 0 1)) (@list.new (ref $export-ir) (struct.new $export-ir (@string.bytes "f") 0)) $tag-exports)
+      (@case err ($error) (@result.err $error))
+      (@case ok ($checked) (@result.ok (call $codegen.emit $checked))))
+  )
+
+  (func $work
+    (export "work")
+    (param $tables $list<(ref $try-ir)>)
+    (param $body $list<(ref $instruction-ir)>)
+    (result $result<i32,(ref $diagnostic)>)
+    (@effect allocates)
+    (call $exceptions.work $tables
+      (@list.new
+        (ref $function-ir)
+        (struct.new $function-ir (@list.new i32) (@list.new i32) 64 $body 0 1))))
+)

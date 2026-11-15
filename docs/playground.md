@@ -2,7 +2,7 @@
 
 # Browser playground
 
-Offers the full Rust/Wasm compiler and a smaller compiler self-built in Walz for
+Offers the Rust/Wasm compiler and a smaller compiler self-built in Walz for
 editing, compilation and execution in the browser. The Compiler menu selects
 one engine; only the selected compiler's resources load. Use `?compiler=selfhost`
 to open directly in the self-hosted mode without downloading Rust/Wasm.
@@ -47,12 +47,19 @@ artifact with `just build-playground-selfhost`.
 
 | Feature | Rust | Self-hosted subset |
 | --- | --- | --- |
-| Language | Full browser compiler | Bounded i32/i64, GC, selected core collections, generics and expression macros |
+| Language | Broader Rust browser compiler | Bounded i32/i64, GC, selected core, generics, macros, Core imports, native exceptions and box ownership |
 | Source view | Generated native WAT | Expanded Walz; some high-level forms remain |
 | Analysis | Detailed source analysis | Supported-subset validation status |
 | Optimization control | On/off | Unavailable |
 | Async event-loop execution | Core/JSPI | Unsupported |
 | Execution/download | Core Wasm | Core Wasm |
+
+The self-hosted mode uses ordinary `compileProject`. The separate
+[policy-aware resource compiler](selfhost-resource-codegen.md) is available as a
+library/CLI entry and is not exposed by this editor. Core function imports can
+be compiled and downloaded, but this mode's execution Worker rejects modules
+with host imports. The Rust engine's event-loop adapter remains a separate path.
+See [current self-hosted coverage](selfhost-parity.md#current-status).
 
 Switching compilers preserves editor text, cancels the current compiler worker
 and clears executable results. Unsupported self-hosted forms produce

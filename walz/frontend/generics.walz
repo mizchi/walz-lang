@@ -1,6 +1,9 @@
 (module
   (@use "./modules.walz" (func $linked.resolve))
   (@use "./abi.walz" (type $abi-checked) (func $abi.validate) (func $abi.contains))
+  (@use "./imports.walz" (func $imports.field) (func $imports.order))
+  (@use "./loop-syntax.walz" (func $loop.for))
+  (@use "./ownership.walz" (func $ownership.lower))
   (@use "./macro-validation.walz" (func $macro.validate-queries))
   (@use "./macros.walz" (func $macro.expand))
   (@use "./macro-context.walz"
@@ -72,8 +75,10 @@
   (@use "./structs.walz" (func $struct.named))
   (@use "./type-order.walz" (func $type-order.run-profile))
   (@use "../checker/operators.walz"
-    (func $operator.code) (func $operator.result)
-    (func $operator.alias) (func $operator.comparison))
+    (func $operator.code)
+    (func $operator.result)
+    (func $operator.alias)
+    (func $operator.comparison))
   (@use "./profile.walz"
     (type $profile-state)
     (func $profile.event)
@@ -115,6 +120,8 @@
       (field $return-type (mut (ref null $tree)))
       (field $layout (mut (ref null $Layout))))
   )
+  (type $LoopSignature
+    (struct (field $name (ref $tree)) (field $types $list<(ref $tree)>)))
   (type $State
     (struct
       (field $profile (ref null $profile-state))
@@ -132,7 +139,10 @@
       (field $error (mut (ref null $project-error)))
       (field $depth (mut i32))
       (field $macros (ref $macro-context))
-      (field $queries (ref $list-builder< (ref $tree) >))))
+      (field $queries (ref $list-builder< (ref $tree) >))
+      (field $owners (ref $list-builder<(ref $tree)>))
+      (field $loop (mut (ref null $LoopSignature))))
+  )
   (func $fail
     (param $s (ref $State))
     (param $n (ref $tree))
@@ -247,6 +257,220 @@
               (else (@recur $find (struct.get $Env $parent $v))))
           ))))
   )
+  ;; Keep binder/type roles separate from substitution and recursive rebuilding.
+  (func $subst-mode
+    (param $n (ref $tree))
+    (param $i i32)
+    (param $mode i32)
+    (result i32)
+    (@effect pure)
+    (block
+      (result i32)
+      (if (&& (= $i 0) (!= $mode 3)) (then (return 2)) (else (nop)))
+      (if (= $mode 3) (then (return 4)) (else (nop)))
+      (if
+        (= $mode 4)
+        (then (return (if (result i32) (= $i 0) (then 2) (else 0))))
+        (else (nop)))
+      (if
+        (call $tree.is (call $tree.at $n 0) "@let")
+        (then
+          (return
+            (if
+              (result i32)
+              (= $i 1)
+              (then (if (result i32) (= (call $tree.len $n) 3) (then 3) (else 2)))
+              (else 0))))
+        (else (nop)))
+      (if
+        (&& (call $tree.is (call $tree.at $n 0) "@case") (< $i 3))
+        (then (return 2))
+        (else (nop)))
+      (if
+        (&&
+          (= $i 1)
+          (||
+            (call $tree.is (call $tree.at $n 0) "@for-each")
+            (||
+              (call $tree.is (call $tree.at $n 0) "@loop")
+              (call $tree.is (call $tree.at $n 0) "@for"))))
+        (then (return 2))
+        (else (nop)))
+      (if
+        (&& (= $i 1) (call $tree.is (call $tree.at $n 0) "call"))
+        (then (return 0))
+        (else (nop)))
+      (if
+        (&&
+          (= $i 1)
+          (||
+            (call $tree.is (call $tree.at $n 0) "call")
+            (||
+              (call $tree.is (call $tree.at $n 0) "local.get")
+              (||
+                (call $tree.is (call $tree.at $n 0) "local.set")
+                (||
+                  (call $tree.is (call $tree.at $n 0) "local.tee")
+                  (||
+                    (call $tree.is (call $tree.at $n 0) "br")
+                    (||
+                      (call $tree.is (call $tree.at $n 0) "br_if")
+                      (call $tree.is (call $tree.at $n 0) "@recur"))))
+              ))))
+        (then (return 2))
+        (else (nop)))
+      (if
+        (&&
+          (= $i 2)
+          (||
+            (call $tree.is (call $tree.at $n 0) "struct.get")
+            (||
+              (call $tree.is (call $tree.at $n 0) "struct.get_s")
+              (||
+                (call $tree.is (call $tree.at $n 0) "struct.get_u")
+                (call $tree.is (call $tree.at $n 0) "struct.set"))))
+        )
+        (then (return 2))
+        (else (nop)))
+      (if (call $tree.is (call $tree.at $n 0) "sub") (then (return 1)) (else (nop)))
+      (if
+        (call $tree.is (call $tree.at $n 0) "type")
+        (then
+          (return
+            (if
+              (result i32)
+              (= (call $tree.len $n) 2)
+              (then 1)
+              (else (if (result i32) (= $i 1) (then 2) (else 1))))
+          ))
+        (else (nop)))
+      (if
+        (call $tree.is (call $tree.at $n 0) "bind")
+        (then
+          (return
+            (if
+              (result i32)
+              (= $i 2)
+              (then 1)
+              (else (if (result i32) (= $i 1) (then 2) (else 0))))
+          ))
+        (else (nop)))
+      (if
+        (call $tree.is (call $tree.at $n 0) "field")
+        (then
+          (return (if (result i32) (= $i (- (call $tree.len $n) 1)) (then 1) (else 2))))
+        (else (nop)))
+      (if
+        (call $tree.is (call $tree.at $n 0) "local")
+        (then
+          (return (if (result i32) (= $i (- (call $tree.len $n) 1)) (then 1) (else 2))))
+        (else (nop)))
+      (if
+        (call $tree.is (call $tree.at $n 0) "param")
+        (then
+          (return (if (result i32) (= $i (- (call $tree.len $n) 1)) (then 1) (else 2))))
+        (else (nop)))
+      (if
+        (call $tree.is (call $tree.at $n 0) "@inst")
+        (then (return (if (result i32) (> $i 1) (then 1) (else 2))))
+        (else (nop)))
+      (if
+        (&&
+          (= $i 2)
+          (||
+            (call $tree.is (call $tree.at $n 0) "array.copy")
+            (call $tree.is (call $tree.at $n 0) "@list.from-array")))
+        (then (return 1))
+        (else (nop)))
+      (if
+        (&&
+          (= $i 1)
+          (||
+            (||
+              (||
+                (||
+                  (||
+                    (||
+                      (||
+                        (||
+                          (||
+                            (||
+                              (||
+                                (||
+                                  (||
+                                    (||
+                                      (||
+                                        (||
+                                          (||
+                                            (||
+                                              (||
+                                                (||
+                                                  (||
+                                                    (||
+                                                      (||
+                                                        (||
+                                                          (call $tree.is
+                                                            (call $tree.at $n 0)
+                                                            "struct.new")
+                                                          (call $tree.head $n
+                                                            "@struct.new"))
+                                                        (call $tree.is
+                                                          (call $tree.at $n 0)
+                                                          "struct.new_default"))
+                                                      (call $tree.is
+                                                        (call $tree.at $n 0)
+                                                        "struct.get"))
+                                                    (call $tree.is
+                                                      (call $tree.at $n 0)
+                                                      "struct.get_s"))
+                                                  (call $tree.is
+                                                    (call $tree.at $n 0)
+                                                    "struct.get_u"))
+                                                (call $tree.is
+                                                  (call $tree.at $n 0)
+                                                  "struct.set"))
+                                              (call $tree.is
+                                                (call $tree.at $n 0)
+                                                "array.new"))
+                                            (call $tree.is
+                                              (call $tree.at $n 0)
+                                              "array.new_default"))
+                                          (call $tree.is
+                                            (call $tree.at $n 0)
+                                            "array.new_fixed"))
+                                        (call $tree.is (call $tree.at $n 0) "array.get"))
+                                      (call $tree.is (call $tree.at $n 0) "array.get_s"))
+                                    (call $tree.is (call $tree.at $n 0) "array.get_u"))
+                                  (call $tree.is (call $tree.at $n 0) "array.set"))
+                                (call $tree.is (call $tree.at $n 0) "array.fill"))
+                              (call $tree.is (call $tree.at $n 0) "array.copy"))
+                            (call $tree.is (call $tree.at $n 0) "ref.null"))
+                          (call $tree.is (call $tree.at $n 0) "ref.cast"))
+                        (call $tree.is (call $tree.at $n 0) "ref.test"))
+                      (call $tree.is (call $tree.at $n 0) "@list.new"))
+                    (call $tree.is (call $tree.at $n 0) "@list.len"))
+                  (call $tree.is (call $tree.at $n 0) "@list.get"))
+                (call $tree.is (call $tree.at $n 0) "@list.from-array"))
+              (call $tree.is (call $tree.at $n 0) "@bytes.from-array"))
+            (||
+              (call $tree.is (call $tree.at $n 0) "@bytes.copy-to-array")
+              (call $tree.is (call $tree.at $n 0) "@storage.get"))))
+        (then (return 1))
+        (else (nop)))
+      (if
+        (&&
+          (> $i 0)
+          (||
+            (||
+              (||
+                (call $tree.is (call $tree.at $n 0) "ref")
+                (call $tree.is (call $tree.at $n 0) "mut"))
+              (call $tree.is (call $tree.at $n 0) "array"))
+            (call $tree.is (call $tree.at $n 0) "result")))
+        (then (return 1))
+        (else (nop)))
+      (if (= $mode 1) (then (return 1)) (else (nop)))
+      0))
 
   (func $subst-at
     (param $s (ref $State))
@@ -258,6 +482,14 @@
     (@effect reads writes allocates)
     (block
       (result (ref $tree))
+      (if
+        (&& (= $mode 0) (call $tree.head $n "@box.new"))
+        (then
+          (return
+            (call $t2 $n "@box.new"
+              (call $subst-at $s (call $tree.at $n 1) $decl $args 1)
+              (call $subst-at $s (call $tree.at $n 2) $decl $args 0))))
+        (else (nop)))
       (if
         (&& (= $mode 0) (call $macro.called $n))
         (then (return (call $macro-subst $s $n $decl $args)))
@@ -309,575 +541,7 @@
                           (call $tree.at $n $i)
                           $decl
                           $args
-                          (if
-                            (result i32)
-                            (&& (= $i 0) (!= $mode 3))
-                            (then 2)
-                            (else
-                              (if
-                                (result i32)
-                                (= $mode 3)
-                                (then 4)
-                                (else
-                                  (if
-                                    (result i32)
-                                    (= $mode 4)
-                                    (then (if (result i32) (= $i 0) (then 2) (else 0)))
-                                    (else
-                                      (if
-                                        (result i32)
-                                        (call $tree.is (call $tree.at $n 0) "@let")
-                                        (then
-                                          (if
-                                            (result i32)
-                                            (= $i 1)
-                                            (then
-                                              (if
-                                                (result i32)
-                                                (= (call $tree.len $n) 3)
-                                                (then 3)
-                                                (else 2)))
-                                            (else 0)))
-                                        (else
-                                          (if
-                                            (result i32)
-                                            (&&
-                                              (call $tree.is
-                                                (call $tree.at $n 0)
-                                                "@case")
-                                              (< $i 3))
-                                            (then 2)
-                                            (else
-                                              (if
-                                                (result i32)
-                                                (&&
-                                                  (= $i 1)
-                                                  (||
-                                                    (call $tree.is
-                                                      (call $tree.at $n 0)
-                                                      "@for-each")
-                                                    (||
-                                                      (call $tree.is
-                                                        (call $tree.at $n 0)
-                                                        "@loop")
-                                                      (call $tree.is
-                                                        (call $tree.at $n 0)
-                                                        "@for"))))
-                                                (then 2)
-                                                (else
-                                                  (if
-                                                    (result i32)
-                                                    (&&
-                                                      (= $i 1)
-                                                      (call $tree.is
-                                                        (call $tree.at $n 0)
-                                                        "call"))
-                                                    (then 0)
-                                                    (else
-                                                      (if
-                                                        (result i32)
-                                                        (&&
-                                                          (= $i 1)
-                                                          (||
-                                                            (call $tree.is
-                                                              (call $tree.at $n 0)
-                                                              "call")
-                                                            (||
-                                                              (call $tree.is
-                                                                (call $tree.at $n 0)
-                                                                "local.get")
-                                                              (||
-                                                                (call $tree.is
-                                                                  (call $tree.at $n 0)
-                                                                  "local.set")
-                                                                (||
-                                                                  (call $tree.is
-                                                                    (call $tree.at $n 0)
-                                                                    "local.tee")
-                                                                  (||
-                                                                    (call $tree.is
-                                                                      (call $tree.at $n
-                                                                        0)
-                                                                      "br")
-                                                                    (||
-                                                                      (call $tree.is
-                                                                        (call $tree.at
-                                                                          $n 0)
-                                                                        "br_if")
-                                                                      (call $tree.is
-                                                                        (call $tree.at
-                                                                          $n 0)
-                                                                        "@recur"))))
-                                                              ))))
-                                                        (then 2)
-                                                        (else
-                                                          (if
-                                                            (result i32)
-                                                            (&&
-                                                              (= $i 2)
-                                                              (||
-                                                                (call $tree.is
-                                                                  (call $tree.at $n 0)
-                                                                  "struct.get")
-                                                                (||
-                                                                  (call $tree.is
-                                                                    (call $tree.at $n 0)
-                                                                    "struct.get_s")
-                                                                  (||
-                                                                    (call $tree.is
-                                                                      (call $tree.at $n
-                                                                        0)
-                                                                      "struct.get_u")
-                                                                    (call $tree.is
-                                                                      (call $tree.at $n
-                                                                        0)
-                                                                      "struct.set"))))
-                                                            )
-                                                            (then 2)
-                                                            (else
-                                                              (if
-                                                                (result i32)
-                                                                (call $tree.is
-                                                                  (call $tree.at $n 0)
-                                                                  "sub")
-                                                                (then 1)
-                                                                (else
-                                                                  (if
-                                                                    (result i32)
-                                                                    (call $tree.is
-                                                                      (call $tree.at $n
-                                                                        0)
-                                                                      "type")
-                                                                    (then
-                                                                      (if
-                                                                        (result i32)
-                                                                        (=
-                                                                          (call
-                                                                            $tree.len $n)
-                                                                          2)
-                                                                        (then 1)
-                                                                        (else
-                                                                          (if
-                                                                            (result i32)
-                                                                            (= $i 1)
-                                                                            (then 2)
-                                                                            (else 1))))
-                                                                    )
-                                                                    (else
-                                                                      (if
-                                                                        (result i32)
-                                                                        (call $tree.is
-                                                                          (call $tree.at
-                                                                            $n 0)
-                                                                          "bind")
-                                                                        (then
-                                                                          (if
-                                                                            (result i32)
-                                                                            (= $i 2)
-                                                                            (then 1)
-                                                                            (else
-                                                                              (if
-                                                                                (result
-                                                                                  i32)
-                                                                                (= $i 1)
-                                                                                (then 2)
-                                                                                (else 0))))
-                                                                        )
-                                                                        (else
-                                                                          (if
-                                                                            (result i32)
-                                                                            (call
-                                                                              $tree.is
-                                                                              (call
-                                                                                $tree.at
-                                                                                $n 0)
-                                                                              "field")
-                                                                            (then
-                                                                              (if
-                                                                                (result
-                                                                                  i32)
-                                                                                (= $i
-                                                                                  (-
-                                                                                    (call
-                                                                                      $tree.len
-                                                                                      $n)
-                                                                                    1))
-                                                                                (then 1)
-                                                                                (else 2)))
-                                                                            (else
-                                                                              (if
-                                                                                (result
-                                                                                  i32)
-                                                                                (call
-                                                                                  $tree.is
-                                                                                  (call
-                                                                                    $tree.at
-                                                                                    $n 0)
-                                                                                  "local")
-                                                                                (then
-                                                                                  (if
-                                                                                    (result
-                                                                                      i32)
-                                                                                    (=
-                                                                                      $i
-                                                                                      (-
-                                                                                        (call
-                                                                                          $tree.len
-                                                                                          $n)
-                                                                                        1))
-                                                                                    (then
-                                                                                      1)
-                                                                                    (else
-                                                                                      2)))
-                                                                                (else
-                                                                                  (if
-                                                                                    (result
-                                                                                      i32)
-                                                                                    (call
-                                                                                      $tree.is
-                                                                                      (call
-                                                                                        $tree.at
-                                                                                        $n
-                                                                                        0)
-                                                                                      "param")
-                                                                                    (then
-                                                                                      (if
-                                                                                        (result
-                                                                                          i32)
-                                                                                        (=
-                                                                                          $i
-                                                                                          (-
-                                                                                            (call
-                                                                                              $tree.len
-                                                                                              $n)
-                                                                                            1))
-                                                                                        (then
-                                                                                          1)
-                                                                                        (else
-                                                                                          2)))
-                                                                                    (else
-                                                                                      (if
-                                                                                        (result
-                                                                                          i32)
-                                                                                        (call
-                                                                                          $tree.is
-                                                                                          (call
-                                                                                            $tree.at
-                                                                                            $n
-                                                                                            0)
-                                                                                          "@inst")
-                                                                                        (then
-                                                                                          (if
-                                                                                            (result
-                                                                                              i32)
-                                                                                            (>
-                                                                                              $i
-                                                                                              1)
-                                                                                            (then
-                                                                                              1)
-                                                                                            (else
-                                                                                              2)))
-                                                                                        (else
-                                                                                          (if
-                                                                                            (result
-                                                                                              i32)
-                                                                                            (&&
-                                                                                              (=
-                                                                                                $i
-                                                                                                2)
-                                                                                              (||
-                                                                                                (call
-                                                                                                  $tree.is
-                                                                                                  (call
-                                                                                                    $tree.at
-                                                                                                    $n
-                                                                                                    0)
-                                                                                                  "array.copy")
-                                                                                                (call
-                                                                                                  $tree.is
-                                                                                                  (call
-                                                                                                    $tree.at
-                                                                                                    $n
-                                                                                                    0)
-                                                                                                  "@list.from-array")))
-                                                                                            (then
-                                                                                              1)
-                                                                                            (else
-                                                                                              (if
-                                                                                                (result
-                                                                                                  i32)
-                                                                                                (&&
-                                                                                                  (=
-                                                                                                    $i
-                                                                                                    1)
-                                                                                                  (||
-                                                                                                    (||
-                                                                                                      (||
-                                                                                                        (||
-                                                                                                          (||
-                                                                                                            (||
-                                                                                                              (||
-                                                                                                                (||
-                                                                                                                  (||
-                                                                                                                    (||
-                                                                                                                      (||
-                                                                                                                        (||
-                                                                                                                          (||
-                                                                                                                            (||
-                                                                                                                              (||
-                                                                                                                                (||
-                                                                                                                                  (||
-                                                                                                                                    (||
-                                                                                                                                      (||
-                                                                                                                                        (||
-                                                                                                                                          (||
-                                                                                                                                            (||
-                                                                                                                                              (||
-                                                                                                                                                (||
-                                                                                                                                                  (call
-                                                                                                                                                    $tree.is
-                                                                                                                                                    (call
-                                                                                                                                                      $tree.at
-                                                                                                                                                      $n
-                                                                                                                                                      0)
-                                                                                                                                                    "struct.new")
-                                                                                                                                                  (call
-                                                                                                                                                    $tree.head
-                                                                                                                                                    $n
-                                                                                                                                                    "@struct.new"))
-                                                                                                                                                (call
-                                                                                                                                                  $tree.is
-                                                                                                                                                  (call
-                                                                                                                                                    $tree.at
-                                                                                                                                                    $n
-                                                                                                                                                    0)
-                                                                                                                                                  "struct.new_default"))
-                                                                                                                                              (call
-                                                                                                                                                $tree.is
-                                                                                                                                                (call
-                                                                                                                                                  $tree.at
-                                                                                                                                                  $n
-                                                                                                                                                  0)
-                                                                                                                                                "struct.get"))
-                                                                                                                                            (call
-                                                                                                                                              $tree.is
-                                                                                                                                              (call
-                                                                                                                                                $tree.at
-                                                                                                                                                $n
-                                                                                                                                                0)
-                                                                                                                                              "struct.get_s"))
-                                                                                                                                          (call
-                                                                                                                                            $tree.is
-                                                                                                                                            (call
-                                                                                                                                              $tree.at
-                                                                                                                                              $n
-                                                                                                                                              0)
-                                                                                                                                            "struct.get_u"))
-                                                                                                                                        (call
-                                                                                                                                          $tree.is
-                                                                                                                                          (call
-                                                                                                                                            $tree.at
-                                                                                                                                            $n
-                                                                                                                                            0)
-                                                                                                                                          "struct.set"))
-                                                                                                                                      (call
-                                                                                                                                        $tree.is
-                                                                                                                                        (call
-                                                                                                                                          $tree.at
-                                                                                                                                          $n
-                                                                                                                                          0)
-                                                                                                                                        "array.new"))
-                                                                                                                                    (call
-                                                                                                                                      $tree.is
-                                                                                                                                      (call
-                                                                                                                                        $tree.at
-                                                                                                                                        $n
-                                                                                                                                        0)
-                                                                                                                                      "array.new_default"))
-                                                                                                                                  (call
-                                                                                                                                    $tree.is
-                                                                                                                                    (call
-                                                                                                                                      $tree.at
-                                                                                                                                      $n
-                                                                                                                                      0)
-                                                                                                                                    "array.new_fixed"))
-                                                                                                                                (call
-                                                                                                                                  $tree.is
-                                                                                                                                  (call
-                                                                                                                                    $tree.at
-                                                                                                                                    $n
-                                                                                                                                    0)
-                                                                                                                                  "array.get"))
-                                                                                                                              (call
-                                                                                                                                $tree.is
-                                                                                                                                (call
-                                                                                                                                  $tree.at
-                                                                                                                                  $n
-                                                                                                                                  0)
-                                                                                                                                "array.get_s"))
-                                                                                                                            (call
-                                                                                                                              $tree.is
-                                                                                                                              (call
-                                                                                                                                $tree.at
-                                                                                                                                $n
-                                                                                                                                0)
-                                                                                                                              "array.get_u"))
-                                                                                                                          (call
-                                                                                                                            $tree.is
-                                                                                                                            (call
-                                                                                                                              $tree.at
-                                                                                                                              $n
-                                                                                                                              0)
-                                                                                                                            "array.set"))
-                                                                                                                        (call
-                                                                                                                          $tree.is
-                                                                                                                          (call
-                                                                                                                            $tree.at
-                                                                                                                            $n
-                                                                                                                            0)
-                                                                                                                          "array.fill"))
-                                                                                                                      (call
-                                                                                                                        $tree.is
-                                                                                                                        (call
-                                                                                                                          $tree.at
-                                                                                                                          $n
-                                                                                                                          0)
-                                                                                                                        "array.copy"))
-                                                                                                                    (call
-                                                                                                                      $tree.is
-                                                                                                                      (call
-                                                                                                                        $tree.at
-                                                                                                                        $n
-                                                                                                                        0)
-                                                                                                                      "ref.null"))
-                                                                                                                  (call
-                                                                                                                    $tree.is
-                                                                                                                    (call
-                                                                                                                      $tree.at
-                                                                                                                      $n
-                                                                                                                      0)
-                                                                                                                    "ref.cast"))
-                                                                                                                (call
-                                                                                                                  $tree.is
-                                                                                                                  (call
-                                                                                                                    $tree.at
-                                                                                                                    $n
-                                                                                                                    0)
-                                                                                                                  "ref.test"))
-                                                                                                              (call
-                                                                                                                $tree.is
-                                                                                                                (call
-                                                                                                                  $tree.at
-                                                                                                                  $n
-                                                                                                                  0)
-                                                                                                                "@list.new"))
-                                                                                                            (call
-                                                                                                              $tree.is
-                                                                                                              (call
-                                                                                                                $tree.at
-                                                                                                                $n
-                                                                                                                0)
-                                                                                                              "@list.len"))
-                                                                                                          (call
-                                                                                                            $tree.is
-                                                                                                            (call
-                                                                                                              $tree.at
-                                                                                                              $n
-                                                                                                              0)
-                                                                                                            "@list.get"))
-                                                                                                        (call
-                                                                                                          $tree.is
-                                                                                                          (call
-                                                                                                            $tree.at
-                                                                                                            $n
-                                                                                                            0)
-                                                                                                          "@list.from-array"))
-                                                                                                      (call
-                                                                                                        $tree.is
-                                                                                                        (call
-                                                                                                          $tree.at
-                                                                                                          $n
-                                                                                                          0)
-                                                                                                        "@bytes.from-array"))
-                                                                                                    (||
-                                                                                                      (call
-                                                                                                        $tree.is
-                                                                                                        (call
-                                                                                                          $tree.at
-                                                                                                          $n
-                                                                                                          0)
-                                                                                                        "@bytes.copy-to-array")
-                                                                                                      (call
-                                                                                                        $tree.is
-                                                                                                        (call
-                                                                                                          $tree.at
-                                                                                                          $n
-                                                                                                          0)
-                                                                                                        "@storage.get"))))
-                                                                                                (then
-                                                                                                  1)
-                                                                                                (else
-                                                                                                  (if
-                                                                                                    (result
-                                                                                                      i32)
-                                                                                                    (&&
-                                                                                                      (>
-                                                                                                        $i
-                                                                                                        0)
-                                                                                                      (||
-                                                                                                        (||
-                                                                                                          (||
-                                                                                                            (call
-                                                                                                              $tree.is
-                                                                                                              (call
-                                                                                                                $tree.at
-                                                                                                                $n
-                                                                                                                0)
-                                                                                                              "ref")
-                                                                                                            (call
-                                                                                                              $tree.is
-                                                                                                              (call
-                                                                                                                $tree.at
-                                                                                                                $n
-                                                                                                                0)
-                                                                                                              "mut"))
-                                                                                                          (call
-                                                                                                            $tree.is
-                                                                                                            (call
-                                                                                                              $tree.at
-                                                                                                              $n
-                                                                                                              0)
-                                                                                                            "array"))
-                                                                                                        (call
-                                                                                                          $tree.is
-                                                                                                          (call
-                                                                                                            $tree.at
-                                                                                                            $n
-                                                                                                            0)
-                                                                                                          "result")))
-                                                                                                    (then
-                                                                                                      1)
-                                                                                                    (else
-                                                                                                      (if
-                                                                                                        (result
-                                                                                                          i32)
-                                                                                                        (=
-                                                                                                          $mode
-                                                                                                          1)
-                                                                                                        (then
-                                                                                                          1)
-                                                                                                        (else
-                                                                                                          0))))
-                                                                                                ))))
-                                                                                        ))))
-                                                                                ))))
-                                                                        ))))
-                                                                ))))
-                                                        ))))
-                                                ))))
-                                        ))))
-                                ))))
-                        )))
+                          (call $subst-mode $n $i $mode))))
                     (call $tree.copy $n
                       (struct.get $tree $kind $n)
                       (struct.get $tree $value $n)
@@ -958,8 +622,13 @@
                                   (call $tree.is $t "i32")
                                   (||
                                     (call $tree.is $t "i64")
-                                    (call $tree.head $t "ref"))))
-                            )))
+                                    (&&
+                                      (call $tree.head $t "ref")
+                                      (||
+                                        (i32.eqz (call $tree.head $c "shared"))
+                                        (i32.eqz (call $is-box $s $t))))
+                                  ))))
+                          ))
                         (then (call $fail $s $site 207))
                         (else (nop))))
                   ))))
@@ -1095,6 +764,21 @@
             (call $list-builder.push< (ref $Instance) >
               (struct.get $State $instances $s)
               $x)
+            (if
+              (&& (= $kind 0) (= (struct.get $tree $file $decl) -1))
+              (then
+                (@let $box (call $linked.core (struct.get $State $linked $s) "$Box")
+                  (if
+                    (&&
+                      (i32.eqz (ref.is_null $box))
+                      (call $tree.eq (call $tree.at $decl 1) (ref.as_non_null $box)))
+                    (then
+                      (call $list-builder.push<(ref $tree)>
+                        (struct.get $State $owners $s)
+                        $name))
+                    (else (nop))))
+              )
+              (else (nop)))
             $x))))
   )
 
@@ -1136,6 +820,12 @@
               (then (call $check-access $s $n (call $type $s (call $tree.at $n $i))))
               (else (nop))))
         )
+        (else (nop)))
+      (if
+        (call $tree.is $n "exnref")
+        (then
+          (return
+            (call $t2 $n "ref" (call $tree.atom $n "null") (call $tree.atom $n "exn"))))
         (else (nop)))
       (if
         (call $tree.is $n "@unit")
@@ -1490,16 +1180,23 @@
             (then
               (@let $result (call $tree.at $d $i)
                 (block
-                  (if (= (call $tree.len $result) 1)
-                    (then (return (call $tree.atom $result "unit"))) (else (nop)))
-                  (if (!= (call $tree.len $result) 2)
-                    (then (block (call $fail $s $result 104) (return $result))) (else (nop)))
+                  (if
+                    (= (call $tree.len $result) 1)
+                    (then (return (call $tree.atom $result "unit")))
+                    (else (nop)))
+                  (if
+                    (!= (call $tree.len $result) 2)
+                    (then (block (call $fail $s $result 104) (return $result)))
+                    (else (nop)))
                   ;; Substitution cannot change the result-vector arity. Copy
                   ;; the payload alone instead of rebuilding its result wrapper.
-                  (return (call $type $s
-                    (call $subst $s (call $tree.at $result 1) $d
-                      (struct.get $Instance $args $x))))))
-            )
+                  (return
+                    (call $type $s
+                      (call $subst $s
+                        (call $tree.at $result 1)
+                        $d
+                        (struct.get $Instance $args $x))))
+                )))
             (else (nop))))
         (call $tree.atom $d "unit"))))
   (type $Scope
@@ -1561,6 +1258,141 @@
         (call $tree.form $n "@inst" (call $list-builder.finish< (ref $tree) > $b))))
   )
 
+  (func $is-box
+    (param $s (ref $State))
+    (param $ty (ref $tree))
+    (result i32)
+    (@effect reads writes allocates)
+    (block
+      (result i32)
+      (if (i32.eqz (call $tree.head $ty "ref")) (then (return 0)) (else (nop)))
+      (@for-each $heap (call $work.snapshot<(ref $tree)> (struct.get $State $owners $s))
+        (if
+          (call $tree.eq $heap (call $tree.at $ty (- (call $tree.len $ty) 1)))
+          (then (return 1))
+          (else (nop))))
+      0))
+
+  (func $box-expected
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (param $actual (ref $tree))
+    (param $expected (ref $tree))
+    (@effect reads writes allocates)
+    (if
+      (&&
+        (|| (call $is-box $s $actual) (call $is-box $s $expected))
+        (i32.eqz (call $same $actual $expected)))
+      (then (call $fail $s $n 227))
+      (else (nop))))
+
+  (func $box-types
+    (param $s (ref $State))
+    (result $list<(ref $tree)>)
+    (@effect reads writes allocates)
+    (call $work.snapshot<(ref $tree)> (struct.get $State $owners $s)))
+
+  (func $box-expr
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (param $expected (ref $tree))
+    (param $env (ref null $Env))
+    (result (ref $tree))
+    (@effect reads writes allocates)
+    (block
+      (result (ref $tree))
+      (if
+        (call $tree.head $n "@box.new")
+        (then
+          (block
+            (if
+              (!= (call $tree.len $n) 3)
+              (then (block (call $fail $s $n 101) (return $n)))
+              (else (nop)))
+            (@let
+              (($ty (call $infer $s $n $env))
+               ($payload (call $type $s (call $tree.at $n 1))))
+              (block
+                (call $box-expected $s $n $ty $expected)
+                (return
+                  (call $t2 $n "@box.new"
+                    (call $tree.at $ty 1)
+                    (call $expr $s (call $tree.at $n 2) $payload $env))))
+            )))
+        (else (nop)))
+      (if
+        (!= (call $tree.len $n) 2)
+        (then (block (call $fail $s $n 106) (return $n)))
+        (else (nop)))
+      (@let $ty (call $infer $s (call $tree.at $n 1) $env)
+        (if
+          (call $tree.head $n "@move")
+          (then
+            (block
+              ;; A move operand denotes a binding; it is not an arbitrary expression.
+              (if
+                (i32.eqz
+                  (&& (call $tree.is-name (call $tree.at $n 1)) (call $is-box $s $ty)))
+                (then (call $fail $s $n 227))
+                (else (nop)))
+              (call $box-expected $s $n $ty $expected)
+              (return $n)))
+          (else
+            (block
+              (if
+                (i32.eqz (call $is-box $s $ty))
+                (then (call $fail $s $n 227))
+                (else (nop)))
+              (return
+                (call $t1 $n "@box.close" (call $expr $s (call $tree.at $n 1) $ty $env))))
+          )))
+      $n))
+
+  (func $box-match
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (param $expected (ref $tree))
+    (param $env (ref null $Env))
+    (result (ref $tree))
+    (@effect reads writes allocates)
+    (@let
+      (($ty (call $infer $s (call $tree.at $n 1) $env))
+       ($x (ref.as_non_null (call $type-instance $s $ty)))
+       ($arm (call $tree.at $n 2))
+       ($names (call $tree.at $arm 2)))
+      (block
+        (result (ref $tree))
+        (if
+          (i32.eqz
+            (&&
+              (= (call $tree.len $n) 3)
+              (&&
+                (call $tree.head $arm "@case")
+                (&&
+                  (= (call $tree.len $arm) 4)
+                  (&&
+                    (call $tree.is (call $tree.at $arm 1) "own")
+                    (&&
+                      (= (call $tree.len $names) 1)
+                      (call $tree.is-name (call $tree.at $names 0))))
+                ))))
+          (then (block (call $fail $s $n 208) (return $n)))
+          (else (nop)))
+        (@let
+          (($payload (@list.get (ref $tree) (struct.get $Instance $args $x) 0))
+           ($name (call $tree.at $names 0)))
+          (call $t4 $n "@let" $name
+            (call $t1 $n "type" $payload)
+            (call $trusted
+              (call $t2 $n "@box.open"
+                (call $tree.at $ty 1)
+                (call $expr $s (call $tree.at $n 1) $ty $env)))
+            (call $expr $s
+              (call $tree.at $arm 3)
+              $expected
+              (struct.new $Env $name $payload $env 0 -1))))
+      )))
+
   (func $infer
     (param $s (ref $State))
     (param $n (ref $tree))
@@ -1571,7 +1403,9 @@
       (result (ref $tree))
       (if
         (||
-          (call $tree.head $n "unreachable")
+          (||
+            (call $tree.head $n "throw")
+            (|| (call $tree.head $n "throw_ref") (call $tree.head $n "unreachable")))
           (|| (call $tree.head $n "return") (call $tree.head $n "br")))
         (then (return (call $tree.atom $n "@never")))
         (else (nop)))
@@ -1595,6 +1429,23 @@
             (call $infer $s (call $macro-expr $s $n (call $tree.atom $n "?") $env) $env)))
         (else (nop)))
       (if
+        (call $tree.head $n "@move")
+        (then (return (call $env-type (call $tree.at $n 1) $env)))
+        (else (nop)))
+      (if
+        (call $tree.head $n "@box.new")
+        (then
+          (return
+            (call $type $s
+              (call $core-inst $s $n "$box"
+                (@list.new (ref $tree) (call $type $s (call $tree.at $n 1))))
+            )))
+        (else (nop)))
+      (if
+        (call $tree.head $n "@box.close")
+        (then (return (call $tree.atom $n "unit")))
+        (else (nop)))
+      (if
         (call $tree.head $n "@option.some")
         (then
           (return
@@ -1615,9 +1466,12 @@
         (= (struct.get $tree $kind $n) 0)
         (then
           (return
-            (if (result (ref $tree)) (call $tree.is-name $n)
+            (if
+              (result (ref $tree))
+              (call $tree.is-name $n)
               (then (call $env-type $n $env))
-              (else (call $tree.atom $n "?")))))
+              (else (call $tree.atom $n "?"))))
+        )
         (else (nop)))
       (if
         (call $tree.head $n "local.get")
@@ -1632,8 +1486,9 @@
         (else (nop)))
       (if
         (||
-          (call $tree.head $n "block")
-          (|| (call $tree.head $n "loop")
+          (|| (call $tree.head $n "try_table") (call $tree.head $n "block"))
+          (||
+            (call $tree.head $n "loop")
             (|| (call $tree.head $n "if") (call $tree.head $n "@loop"))))
         (then
           (block
@@ -1820,7 +1675,9 @@
           (call $tree.head $n "@bytes.new")
           (||
             (call $tree.head $n "@bytes.from-array")
-            (|| (call $tree.head $n "@bytes.slice") (call $tree.head $n "@string.bytes"))))
+            (||
+              (call $tree.head $n "@bytes.slice")
+              (call $tree.head $n "@string.bytes"))))
         (then (return (call $type $s (call $core-name $s $n "$bytes"))))
         (else (nop)))
       (if
@@ -1882,6 +1739,9 @@
        ($b (call $list-builder.new< (ref $tree) >)))
       (block
         (result (ref $tree))
+        (call $box-expected $s $n
+          (struct.get $Signature $result (call $signature $s $x))
+          $expected)
         (call $list-builder.push< (ref $tree) > $b (struct.get $Instance $name $x))
         (@for $i
           (bind $i i32 2)
@@ -1968,9 +1828,78 @@
     (param $env (ref null $Env))
     (result (ref $tree))
     (@effect reads writes allocates)
+    (block
+      (result (ref $tree))
+      (if
+        (call $tree.head $n "@for")
+        (then
+          (@match (call $loop.for $n)
+            (@case err ($error) (block (call $fail $s $n 205) (return $n)))
+            (@case ok ($expanded) (return (call $loop-expr $s $expanded $env))))
+        )
+        (else (nop)))
+      (@let $previous (struct.get $State $loop $s)
+        (block
+          (result (ref $tree))
+          ;; Initializers use the outer value environment, with no recur target.
+          (struct.set $State $loop $s (ref.null $LoopSignature))
+          (@let $expanded (call $loop-build $s $n $env)
+            (block
+              (result (ref $tree))
+              (struct.set $State $loop $s $previous)
+              $expanded))))
+    ))
+
+  (func $recur-expr
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (param $env (ref null $Env))
+    (result (ref $tree))
+    (@effect reads writes allocates)
+    (block
+      (result (ref $tree))
+      (if
+        (ref.is_null (struct.get $State $loop $s))
+        (then (block (call $fail $s $n 205) (return $n)))
+        (else (nop)))
+      (@let
+        (($loop (ref.as_non_null (struct.get $State $loop $s)))
+         ($types (struct.get $LoopSignature $types $loop))
+         ($parts (call $list-builder.new<(ref $tree)>)))
+        (block
+          (result (ref $tree))
+          (if
+            (||
+              (i32.eqz
+                (call $tree.eq
+                  (call $tree.at $n 1)
+                  (struct.get $LoopSignature $name $loop)))
+              (!= (- (call $tree.len $n) 2) (@list.len (ref $tree) $types)))
+            (then (block (call $fail $s $n 205) (return $n)))
+            (else (nop)))
+          (call $list-builder.push<(ref $tree)> $parts (call $tree.at $n 1))
+          (@for $i
+            (bind $i i32 0)
+            (while (< $i (@list.len (ref $tree) $types)))
+            (step (+ $i 1))
+            (call $list-builder.push<(ref $tree)> $parts
+              (call $expr $s
+                (call $tree.at $n (+ $i 2))
+                (@list.get (ref $tree) $types $i)
+                $env)))
+          (call $tree.form $n "@recur" (call $list-builder.finish<(ref $tree)> $parts))))
+    ))
+
+  (func $loop-build
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (param $env (ref null $Env))
+    (result (ref $tree))
+    (@effect reads writes allocates)
     (@let
       (($scope (struct.new $Scope $env (call $list-builder.new< (ref $tree) >)))
-       ($b (struct.get $Scope $parts $scope)))
+       ($b (struct.get $Scope $parts $scope))
+       ($types (call $list-builder.new<(ref $tree)>)))
       (block
         (result (ref $tree))
         (call $list-builder.push< (ref $tree) > $b (call $tree.at $n 1))
@@ -1991,6 +1920,7 @@
                       (call $tree.at $bind 1)
                       $ty
                       (call $expr $s (call $tree.at $bind 3) $ty $env)))
+                  (call $list-builder.push<(ref $tree)> $types $ty)
                   (struct.set $Scope $env $scope
                     (struct.new $Env
                       (call $tree.at $bind 1)
@@ -2006,11 +1936,15 @@
                    (if
                      (result (ref $tree))
                      (call $tree.head (call $tree.at $n $i) "result")
-                     (then (call $type $s (call $tree.at (call $tree.at $n $i) 1)))
+                     (then (call $result-type $s (call $tree.at $n $i)))
                      (else (call $tree.atom $n "unit"))))
                 )
                 (block
                   (result (ref $tree))
+                  (struct.set $State $loop $s
+                    (struct.new $LoopSignature
+                      (call $tree.at $n 1)
+                      (call $list-builder.finish<(ref $tree)> $types)))
                   (@for $j
                     (bind $j i32 $i)
                     (while (< $j (call $tree.len $n)))
@@ -2019,22 +1953,58 @@
                       (if
                         (result (ref $tree))
                         (call $tree.head (call $tree.at $n $j) "result")
-                        (then (call $t1 $n "result" $ret))
+                        (then (call $result-form (call $tree.at $n $j) $ret))
                         (else
                           (call $expr $s
                             (call $tree.at $n $j)
                             $ret
                             (struct.get $Scope $env $scope))))
                     ))
-                  (call $tree.form $n
-                    (if
-                      (result $string)
-                      (call $tree.head $n "@loop")
-                      (then "@loop")
-                      (else "@for"))
+                  (call $tree.form $n "@loop"
                     (call $list-builder.finish< (ref $tree) > $b))))
             ))))
     ))
+  ;; Type operands are shared by rewriting and opaque-layout access checks.
+  (func $gc-type-operand
+    (param $n (ref $tree))
+    (param $i i32)
+    (result i32)
+    (@effect pure)
+    (||
+      (&&
+        (= $i 1)
+        (||
+          (||
+            (||
+              (|| (call $tree.head $n "struct.new") (call $tree.head $n "@struct.new"))
+              (||
+                (call $tree.head $n "struct.new_default")
+                (call $tree.head $n "struct.get")))
+            (||
+              (||
+                (call $tree.head $n "struct.get_s")
+                (call $tree.head $n "struct.get_u"))
+              (||
+                (call $tree.head $n "struct.set")
+                (||
+                  (call $tree.head $n "array.new")
+                  (call $tree.head $n "array.new_default"))))
+          )
+          (||
+            (||
+              (||
+                (call $tree.head $n "array.new_fixed")
+                (call $tree.head $n "array.get"))
+              (||
+                (call $tree.head $n "array.get_s")
+                (|| (call $tree.head $n "array.get_u") (call $tree.head $n "array.set"))))
+            (||
+              (|| (call $tree.head $n "array.fill") (call $tree.head $n "array.copy"))
+              (||
+                (call $tree.head $n "ref.null")
+                (|| (call $tree.head $n "ref.cast") (call $tree.head $n "ref.test"))))
+          )))
+      (&& (= $i 2) (call $tree.head $n "array.copy"))))
 
   (func $general
     (param $s (ref $State))
@@ -2058,64 +2028,10 @@
           (block
             (if
               (&&
-                (||
-                  (&&
-                    (= $i 1)
-                    (||
-                      (||
-                        (||
-                          (||
-                            (||
-                              (||
-                                (||
-                                  (||
-                                    (||
-                                      (||
-                                        (||
-                                          (||
-                                            (||
-                                              (||
-                                                (||
-                                                  (||
-                                                    (||
-                                                      (call $tree.is
-                                                        (call $tree.at $n 0)
-                                                        "struct.new")
-                                                      (call $tree.head $n "@struct.new"))
-                                                    (call $tree.is
-                                                      (call $tree.at $n 0)
-                                                      "struct.new_default"))
-                                                  (call $tree.is
-                                                    (call $tree.at $n 0)
-                                                    "struct.get"))
-                                                (call $tree.is
-                                                  (call $tree.at $n 0)
-                                                  "struct.get_s"))
-                                              (call $tree.is
-                                                (call $tree.at $n 0)
-                                                "struct.get_u"))
-                                            (call $tree.is
-                                              (call $tree.at $n 0)
-                                              "struct.set"))
-                                          (call $tree.is
-                                            (call $tree.at $n 0)
-                                            "array.new"))
-                                        (call $tree.is
-                                          (call $tree.at $n 0)
-                                          "array.new_default"))
-                                      (call $tree.is
-                                        (call $tree.at $n 0)
-                                        "array.new_fixed"))
-                                    (call $tree.is (call $tree.at $n 0) "array.get"))
-                                  (call $tree.is (call $tree.at $n 0) "array.get_s"))
-                                (call $tree.is (call $tree.at $n 0) "array.get_u"))
-                              (call $tree.is (call $tree.at $n 0) "array.set"))
-                            (call $tree.is (call $tree.at $n 0) "array.fill"))
-                          (call $tree.is (call $tree.at $n 0) "array.copy"))
-                        (call $tree.is (call $tree.at $n 0) "ref.cast"))
-                      (call $tree.is (call $tree.at $n 0) "ref.test")))
-                  (&& (= $i 2) (call $tree.is (call $tree.at $n 0) "array.copy")))
-                (!= (struct.get $tree $kind $n) 8))
+                (call $gc-type-operand $n $i)
+                (&&
+                  (!= (struct.get $tree $kind $n) 8)
+                  (i32.eqz (call $tree.head $n "ref.null"))))
               (then (call $check-access $s $n (call $type $s (call $tree.at $n $i))))
               (else (nop)))
             (call $list-builder.push< (ref $tree) > $b
@@ -2126,70 +2042,7 @@
                 (else
                   (if
                     (result (ref $tree))
-                    (||
-                      (&&
-                        (= $i 1)
-                        (||
-                          (||
-                            (||
-                              (||
-                                (||
-                                  (||
-                                    (||
-                                      (||
-                                        (||
-                                          (||
-                                            (||
-                                              (||
-                                                (||
-                                                  (||
-                                                    (||
-                                                      (||
-                                                        (||
-                                                          (||
-                                                            (call $tree.is
-                                                              (call $tree.at $n 0)
-                                                              "struct.new")
-                                                            (call $tree.head $n
-                                                              "@struct.new"))
-                                                          (call $tree.is
-                                                            (call $tree.at $n 0)
-                                                            "struct.new_default"))
-                                                        (call $tree.is
-                                                          (call $tree.at $n 0)
-                                                          "struct.get"))
-                                                      (call $tree.is
-                                                        (call $tree.at $n 0)
-                                                        "struct.get_s"))
-                                                    (call $tree.is
-                                                      (call $tree.at $n 0)
-                                                      "struct.get_u"))
-                                                  (call $tree.is
-                                                    (call $tree.at $n 0)
-                                                    "struct.set"))
-                                                (call $tree.is
-                                                  (call $tree.at $n 0)
-                                                  "array.new"))
-                                              (call $tree.is
-                                                (call $tree.at $n 0)
-                                                "array.new_default"))
-                                            (call $tree.is
-                                              (call $tree.at $n 0)
-                                              "array.new_fixed"))
-                                          (call $tree.is
-                                            (call $tree.at $n 0)
-                                            "array.get"))
-                                        (call $tree.is
-                                          (call $tree.at $n 0)
-                                          "array.get_s"))
-                                      (call $tree.is (call $tree.at $n 0) "array.get_u"))
-                                    (call $tree.is (call $tree.at $n 0) "array.set"))
-                                  (call $tree.is (call $tree.at $n 0) "array.fill"))
-                                (call $tree.is (call $tree.at $n 0) "array.copy"))
-                              (call $tree.is (call $tree.at $n 0) "ref.null"))
-                            (call $tree.is (call $tree.at $n 0) "ref.cast"))
-                          (call $tree.is (call $tree.at $n 0) "ref.test")))
-                      (&& (= $i 2) (call $tree.is (call $tree.at $n 0) "array.copy")))
+                    (call $gc-type-operand $n $i)
                     (then (call $type $s (call $tree.at $n $i)))
                     (else
                       (if
@@ -2242,7 +2095,6 @@
         (then (call $fail $s $n 202))
         (else (nop))))
   )
-
   ;; A control signature is a vector, including the valid empty vector.
   ;; This backend supports at most one value; never truncate a larger vector.
   (func $result-type
@@ -2250,14 +2102,17 @@
     (param $n (ref $tree))
     (result (ref $tree))
     (@effect reads writes allocates)
-    (if (result (ref $tree))
+    (if
+      (result (ref $tree))
       (= (call $tree.len $n) 1)
       (then (call $tree.atom $n "unit"))
       (else
-        (if (result (ref $tree))
+        (if
+          (result (ref $tree))
           (= (call $tree.len $n) 2)
           (then (call $type $s (call $tree.at $n 1)))
-          (else (block (result (ref $tree)) (call $fail $s $n 104) $n))))))
+          (else (block (result (ref $tree)) (call $fail $s $n 104) $n))))
+    ))
 
   (func $result-form
     (param $n (ref $tree))
@@ -2789,9 +2644,13 @@
                         (call $tree.is
                           (call $tree.at $n (- (call $tree.len $n) 1))
                           "array"))
-                      (call $tree.is
-                        (call $tree.at $n (- (call $tree.len $n) 1))
-                        "none"))
+                      (||
+                        (call $tree.is
+                          (call $tree.at $n (- (call $tree.len $n) 1))
+                          "none")
+                        (call $tree.is
+                          (call $tree.at $n (- (call $tree.len $n) 1))
+                          "exn")))
                     (i32.eqz
                       (ref.is_null
                         (call $type-instance $s
@@ -4029,6 +3888,208 @@
           (@case ok ($expanded) (call $expr $s $expanded $expected $env))))
     ))
 
+  (func $tag-types
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (result $list<(ref $tree)>)
+    (@effect reads writes allocates)
+    (@let $out (call $list-builder.new<(ref $tree)>)
+      (block
+        (result $list<(ref $tree)>)
+        (@for $fields
+          (bind $i i32 (+ 1 (call $tree.is-name (call $tree.at $n 1))))
+          (while (< $i (call $tree.len $n)))
+          (step (+ $i 1))
+          (@let $f (call $tree.at $n $i)
+            (if
+              (call $tree.head $f "param")
+              (then
+                (@let $at (+ 1 (call $tree.is-name (call $tree.at $f 1)))
+                  (block
+                    (if
+                      (&& (= $at 2) (!= (call $tree.len $f) 3))
+                      (then (call $fail $s $f 229))
+                      (else (nop)))
+                    (@for $params
+                      (bind $j i32 $at)
+                      (while (< $j (call $tree.len $f)))
+                      (step (+ $j 1))
+                      (call $list-builder.push<(ref $tree)> $out
+                        (call $type $s (call $tree.at $f $j))))
+                  )))
+              (else
+                (if
+                  (&& (call $tree.head $f "export") (= (call $tree.len $f) 2))
+                  (then (nop))
+                  (else (call $fail $s $f 229))))
+            )))
+        (call $list-builder.finish<(ref $tree)> $out))))
+
+  (func $tag-output
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (result (ref $tree))
+    (@effect reads writes allocates)
+    (@let
+      (($parts (call $list-builder.new<(ref $tree)>))
+       ($types (call $tag-types $s $n)))
+      (block
+        (result (ref $tree))
+        (call $list-builder.push<(ref $tree)> $parts (call $tree.at $n 1))
+        (@for $fields
+          (bind $i i32 2)
+          (while (< $i (call $tree.len $n)))
+          (step (+ $i 1))
+          (if
+            (call $tree.head (call $tree.at $n $i) "export")
+            (then (call $list-builder.push<(ref $tree)> $parts (call $tree.at $n $i)))
+            (else (nop))))
+        (@for-each $t $types
+          (call $list-builder.push<(ref $tree)> $parts (call $t1 $n "param" $t)))
+        (call $tree.form $n "tag" (call $list-builder.finish<(ref $tree)> $parts))))
+  )
+
+  (func $throw-expr
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (param $env (ref null $Env))
+    (result (ref $tree))
+    (@effect reads writes allocates)
+    (block
+      (result (ref $tree))
+      (if
+        (call $tree.head $n "throw_ref")
+        (then
+          (block
+            (if
+              (!= (call $tree.len $n) 2)
+              (then (block (call $fail $s $n 106) (return $n)))
+              (else (nop)))
+            (return
+              (call $t1 $n "throw_ref"
+                (call $expr $s
+                  (call $tree.at $n 1)
+                  (call $t2 $n "ref"
+                    (call $tree.atom $n "null")
+                    (call $tree.atom $n "exn"))
+                  $env))))
+        )
+        (else (nop)))
+      (if
+        (< (call $tree.len $n) 2)
+        (then (block (call $fail $s $n 106) (return $n)))
+        (else (nop)))
+      (@for-each $d (call $work.snapshot<(ref $tree)> (struct.get $State $other $s))
+        (if
+          (&&
+            (call $tree.head $d "tag")
+            (call $tree.eq (call $tree.at $n 1) (call $tree.at $d 1)))
+          (then
+            (@let
+              (($params (call $tag-types $s $d))
+               ($parts (call $list-builder.new<(ref $tree)>)))
+              (block
+                (if
+                  (!= (- (call $tree.len $n) 2) (@list.len (ref $tree) $params))
+                  (then (block (call $fail $s $n 106) (return $n)))
+                  (else (nop)))
+                (call $list-builder.push<(ref $tree)> $parts (call $tree.at $n 1))
+                (@for $args
+                  (bind $i i32 0)
+                  (while (< $i (@list.len (ref $tree) $params)))
+                  (step (+ $i 1))
+                  (call $list-builder.push<(ref $tree)> $parts
+                    (call $expr $s
+                      (call $tree.at $n (+ $i 2))
+                      (@list.get (ref $tree) $params $i)
+                      $env)))
+                (return
+                  (call $tree.form $n "throw"
+                    (call $list-builder.finish<(ref $tree)> $parts))))
+            ))
+          (else (nop))))
+      (call $fail $s $n 230)
+      $n))
+
+  (func $exception-table-expr
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (param $env (ref null $Env))
+    (result (ref $tree))
+    (@effect reads writes allocates)
+    (@let
+      (($parts (call $list-builder.new<(ref $tree)>))
+       ($ty (call $infer $s $n $env)))
+      (block
+        (result (ref $tree))
+        (@for $fields
+          (bind $i i32 1)
+          (while (< $i (call $tree.len $n)))
+          (step (+ $i 1))
+          (@let $f (call $tree.at $n $i)
+            (call $list-builder.push<(ref $tree)> $parts
+              (if
+                (result (ref $tree))
+                (||
+                  (&& (= $i 1) (call $tree.is-name $f))
+                  (||
+                    (call $tree.head $f "catch")
+                    (||
+                      (call $tree.head $f "catch_ref")
+                      (||
+                        (call $tree.head $f "catch_all")
+                        (call $tree.head $f "catch_all_ref"))))
+                )
+                (then $f)
+                (else
+                  (if
+                    (result (ref $tree))
+                    (call $tree.head $f "result")
+                    (then
+                      (call $trusted (call $result-form $f (call $result-type $s $f))))
+                    (else
+                      (call $expr $s $f
+                        (if
+                          (result (ref $tree))
+                          (= $i (- (call $tree.len $n) 1))
+                          (then $ty)
+                          (else (call $tree.atom $n "unit")))
+                        $env))))
+              ))))
+        (call $tree.form $n "try_table" (call $list-builder.finish<(ref $tree)> $parts))))
+  )
+  ;; The destination is checked by the independent stack checker and the
+  ;; source ownership graph. Preserve an owned operand's source type here.
+  (func $native-branch
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (param $env (ref null $Env))
+    (result (ref $tree))
+    (@effect reads writes allocates)
+    (@let $parts (call $list-builder.new<(ref $tree)>)
+      (block
+        (result (ref $tree))
+        (call $list-builder.push<(ref $tree)> $parts (call $tree.at $n 0))
+        (call $list-builder.push<(ref $tree)> $parts (call $tree.at $n 1))
+        (@for $args
+          (bind $i i32 2)
+          (while (< $i (call $tree.len $n)))
+          (step (+ $i 1))
+          (@let $t (call $infer $s (call $tree.at $n $i) $env)
+            (call $list-builder.push<(ref $tree)> $parts
+              (call $expr $s
+                (call $tree.at $n $i)
+                (if
+                  (result (ref $tree))
+                  (call $is-box $s $t)
+                  (then $t)
+                  (else (call $tree.atom $n "?")))
+                $env))))
+        (call $tree.copy $n 2
+          (@bytes.new)
+          (call $list-builder.finish<(ref $tree)> $parts))))
+  )
+
   (func $expr-body
     (param $s (ref $State))
     (param $n (ref $tree))
@@ -4038,6 +4099,18 @@
     (@effect reads writes allocates)
     (block
       (result (ref $tree))
+      (if
+        (|| (call $tree.head $n "br") (call $tree.head $n "br_if"))
+        (then (return (call $native-branch $s $n $env)))
+        (else (nop)))
+      (if
+        (|| (call $tree.head $n "throw") (call $tree.head $n "throw_ref"))
+        (then (return (call $throw-expr $s $n $env)))
+        (else (nop)))
+      (if
+        (call $tree.head $n "try_table")
+        (then (return (call $exception-table-expr $s $n $env)))
+        (else (nop)))
       (if
         (i32.eqz (ref.is_null (struct.get $State $error $s)))
         (then (return $n))
@@ -4057,6 +4130,10 @@
         )
         (else (nop)))
       (if
+        (call $tree.head $n "@recur")
+        (then (return (call $recur-expr $s $n $env)))
+        (else (nop)))
+      (if
         (call $macro.called $n)
         (then (return (call $macro-expr $s $n $expected $env)))
         (else (nop)))
@@ -4073,6 +4150,30 @@
             (call $profile.limit (struct.get $State $profile $s) 2)
             (call $fail $s $n 150)
             (return $n)))
+        (else (nop)))
+      (if
+        (||
+          (call $tree.head $n "@box.new")
+          (|| (call $tree.head $n "@move") (call $tree.head $n "@box.close")))
+        (then (return (call $box-expr $s $n $expected $env)))
+        (else (nop)))
+      (if
+        (&&
+          (call $tree.head $n "@match")
+          (call $is-box $s (call $infer $s (call $tree.at $n 1) $env)))
+        (then (return (call $box-match $s $n $expected $env)))
+        (else (nop)))
+      ;; Physical reference subtyping must not erase source ownership.
+      (if
+        (||
+          (call $tree.head $n "local.get")
+          (||
+            (call $tree.is-name $n)
+            (||
+              (call $tree.head $n "@loop")
+              (|| (call $tree.head $n "if") (call $tree.head $n "block"))))
+        )
+        (then (call $box-expected $s $n (call $infer $s $n $env) $expected))
         (else (nop)))
       (if
         (call $tree.head $n "@struct.new")
@@ -4112,7 +4213,8 @@
                     (else
                       (if
                         (result (ref $tree))
-                        (|| (call $tree.head $n "block")
+                        (||
+                          (call $tree.head $n "block")
                           (|| (call $tree.head $n "loop") (call $tree.head $n "if")))
                         (then
                           (@let
@@ -4135,24 +4237,36 @@
                                         (call $tree.head (call $tree.at $n $i) "result")
                                         (then
                                           (call $trusted
-                                            (call $result-form (call $tree.at $n $i)
-                                              (call $result-type $s (call $tree.at $n $i))))
+                                            (call $result-form
+                                              (call $tree.at $n $i)
+                                              (call $result-type $s
+                                                (call $tree.at $n $i))))
                                         )
                                         (else
-                                          (call $expr $s (call $tree.at $n $i)
-                                            (if (result (ref $tree))
+                                          (call $expr $s
+                                            (call $tree.at $n $i)
+                                            (if
+                                              (result (ref $tree))
                                               (call $tree.head $n "if")
                                               (then
-                                                (if (result (ref $tree))
-                                                  (|| (call $tree.head (call $tree.at $n $i) "then")
-                                                      (call $tree.head (call $tree.at $n $i) "else"))
+                                                (if
+                                                  (result (ref $tree))
+                                                  (||
+                                                    (call $tree.head
+                                                      (call $tree.at $n $i)
+                                                      "then")
+                                                    (call $tree.head
+                                                      (call $tree.at $n $i)
+                                                      "else"))
                                                   (then $ty)
                                                   (else (call $tree.atom $n "i32"))))
                                               (else
-                                                (if (result (ref $tree))
+                                                (if
+                                                  (result (ref $tree))
                                                   (= $i (- (call $tree.len $n) 1))
                                                   (then $ty)
-                                                  (else (call $tree.atom $n "unit")))))
+                                                  (else (call $tree.atom $n "unit"))))
+                                            )
                                             $env))))
                                   )))
                               (call $tree.copy $n 2
@@ -4180,7 +4294,8 @@
                                         (else
                                           (call $expr $s
                                             (call $tree.at $n $i)
-                                            (if (result (ref $tree))
+                                            (if
+                                              (result (ref $tree))
                                               (= $i (- (call $tree.len $n) 1))
                                               (then $expected)
                                               (else (call $tree.atom $n "unit")))
@@ -4216,6 +4331,12 @@
        ($scope
          (struct.new $Scope (ref.null $Env) (call $list-builder.new< (ref $tree) >))))
       (block
+        (if
+          (&&
+            (i32.eqz (ref.is_null (call $imports.field $d)))
+            (> (@list.len (ref $tree) (call $params $d)) 0))
+          (then (call $fail $s $d 206))
+          (else (nop)))
         (struct.set $Instance $state $x 1)
         (struct.set $State $result $s (call $return-type $s $x))
         (drop (call $signature $s $x))
@@ -4311,7 +4432,7 @@
                 (else (nop)))
               (if
                 (||
-                  (call $tree.head $f "@effect")
+                  (|| (call $tree.head $f "@effect") (call $tree.head $f "import"))
                   (&& (call $tree.head $f "export") (= (struct.get $tree $file $d) 0)))
                 (then
                   (call $list-builder.push< (ref $tree) >
@@ -4340,7 +4461,9 @@
                       (||
                         (call $tree.head $f "export")
                         (||
-                          (call $tree.head $f "@effect")
+                          (||
+                            (call $tree.head $f "@effect")
+                            (call $tree.head $f "import"))
                           (||
                             (call $tree.head $f "@type.params")
                             (call $tree.head $f "@where"))))
@@ -4359,7 +4482,9 @@
             (@bytes.new)
             (call $list-builder.finish< (ref $tree) > (struct.get $Scope $parts $scope))))
         (if
-          (call $profile.recording (struct.get $State $profile $s))
+          (&&
+            (call $profile.recording (struct.get $State $profile $s))
+            (ref.is_null (call $imports.field $d)))
           (then
             (@let $arguments (call $list-builder.new<$bytes>)
               (block
@@ -4369,7 +4494,8 @@
                       (call $fail $s $arg (struct.get $project-error $code $error)))
                     (@case ok ($rendered)
                       (call $list-builder.push<$bytes> $arguments
-                        (struct.get $rendered $bytes $rendered)))))
+                        (struct.get $rendered $bytes $rendered))))
+                )
                 (call $profile.function
                   (ref.as_non_null (struct.get $State $profile $s))
                   (struct.new $profile-function
@@ -4378,7 +4504,8 @@
                     (struct.get $tree $file $d)
                     (struct.get $tree $start $d)
                     (struct.get $tree $end $d)
-                    (call $list-builder.finish<$bytes> $arguments))))))
+                    (call $list-builder.finish<$bytes> $arguments))))
+            ))
           (else (nop)))
         (struct.set $Instance $state $x 2))))
 
@@ -4595,7 +4722,9 @@
            (ref.null $project-error)
            0
            $macros
-           (call $list-builder.new< (ref $tree) >))))
+           (call $list-builder.new< (ref $tree) >)
+           (call $list-builder.new<(ref $tree)>)
+           (ref.null $LoopSignature))))
       (block
         (result $result< (ref $tree) , (ref $project-error) >)
         (@for $i
@@ -4611,6 +4740,11 @@
                 (i32.eqz (call $tree.head $d "func"))
                 (= (@list.len (ref $tree) (call $params $d)) 0)))
             (then (drop (call $type $s (call $tree.at $d 1))))
+            (else (nop))))
+        (@for-each $tag (call $work.snapshot<(ref $tree)> (struct.get $State $other $s))
+          (if
+            (call $tree.head $tag "tag")
+            (then (drop (call $tag-types $s $tag)))
             (else (nop))))
         (@for-each $e (call $work.snapshot< (ref $tree) > (struct.get $State $other $s))
           (if
@@ -4674,18 +4808,26 @@
                 (result $result< (ref $tree) , (ref $project-error) >)
                 (call $list-builder.extend< (ref $tree) > $out $types)
                 (call $list-builder.extend< (ref $tree) > $out
-                  (call $list-builder.finish< (ref $tree) >
-                    (struct.get $State $functions $s)))
-                (call $list-builder.extend< (ref $tree) > $out
-                  (call $list-builder.finish< (ref $tree) >
-                    (struct.get $State $other $s)))
-                (call $macro.validate-queries
-                  (call $tree.form $root "module"
-                    (call $list-builder.finish< (ref $tree) > $out))
-                  (call $list-builder.finish< (ref $tree) >
-                    (struct.get $State $queries $s))))
-            ))))
-    ))
+                  (call $imports.order
+                    (call $list-builder.finish< (ref $tree) >
+                      (struct.get $State $functions $s))))
+                (@for-each $other
+                  (call $list-builder.finish<(ref $tree)> (struct.get $State $other $s))
+                  (call $list-builder.push<(ref $tree)> $out
+                    (if
+                      (result (ref $tree))
+                      (call $tree.head $other "tag")
+                      (then (call $tag-output $s $other))
+                      (else $other))))
+                (@match
+                  (call $ownership.lower (call $tree.form $root "module" (call $list-builder.finish<(ref $tree)> $out)) (call $box-types $s))
+                  (@case err ($error) (@result.err $error))
+                  (@case ok ($checked)
+                    (call $macro.validate-queries $checked
+                      (call $list-builder.finish<(ref $tree)>
+                        (struct.get $State $queries $s))))
+                ))))
+        ))))
 
   (func $type
     (param $s (ref $State))
@@ -5175,6 +5317,7 @@
        ($names (call $list-builder.new< (ref $ProbeName) >))
        ($seen (call $list-builder.new< (ref $tree) >)))
       (block
+        (if (call $is-box $s $ty) (then (call $fail $s $n 227)) (else (nop)))
         (@loop $env
           (bind $p (ref null $Env) $env)
           (if
@@ -5184,6 +5327,10 @@
                 (($e (ref.as_non_null $p))
                  ($name (struct.get $Env $name $e)))
                 (block
+                  (if
+                    (call $is-box $s (struct.get $Env $type $e))
+                    (then (call $fail $s $n 227))
+                    (else (nop)))
                   (if
                     (i32.eqz
                       (call $probe-seen

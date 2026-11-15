@@ -1,0 +1,31 @@
+✔ capture cleanup preserves an in-flight borrow (2.643167ms)
+✔ capture cleanup preserves an existing owner (0.601334ms)
+✔ returning or rejecting does not retire a still-live canonical handle (0.60725ms)
+✖ resource capture identity is independent of component handle-table indices (0.441125ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 3
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 39.704042
+
+✖ failing tests:
+
+test at runtime/jco-native-borrows.test.mjs:45:1
+✖ resource capture identity is independent of component handle-table indices (0.441125ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (file:///Users/mz/ghq/github.com/mizchi/wlt-lang/runtime/jco-native-borrows.test.mjs:50:45)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -1,5 +1,8 @@
 # Minimal External-Resource Contract
 
+For WIT ownership, async loan boundaries and executable cancellation checks,
+see [WIT resource borrow lifetimes](wit-borrows.md).
+
 ```wat
 (type $File (@resource "file" $close))
 (@using $file (@resource.new $File (call $open))

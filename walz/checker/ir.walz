@@ -4,6 +4,10 @@
     (type $function-ir)
     (type $instruction-ir)
     (type $export-ir)
+    (type $import-ir)
+    (type $tag-ir)
+    (type $catch-ir)
+    (type $try-ir)
     (type $gc-type-ir)
     (type $field-ir)
     (func $ir.ref)
@@ -15,7 +19,7 @@
     (func $ir.value-type)
     (func $ir.result-type))
   ;; References: 512 + 2*heap + nullable. Heap is a GC type index or
-  ;; an abstract internal heap code (-18 any through -23 none).
+  ;; an abstract internal heap code (-18 any through -23 none; -24 exn).
   (type $field-ir (struct (field $storage i32) (field $mutable i32)))
   (type $gc-type-ir
     (struct
@@ -46,7 +50,7 @@
     (param $type i32)
     (result i32)
     (@effect pure)
-    (&& (>= $type 466) (<= $type 2559)))
+    (&& (>= $type 464) (<= $type 2559)))
 
   (func $ir.nullable (param $type i32) (result i32) (@effect pure) (& $type 1))
 
@@ -79,7 +83,27 @@
       (field $body $list<(ref $instruction-ir)>)
       (field $start i32)
       (field $end i32)))
+  (type $tag-ir (struct (field $params $list<i32>) (field $start i32) (field $end i32)))
+  (type $catch-ir
+    (struct
+      (field $kind i32)
+      (field $tag i32)
+      (field $target i32)
+      (field $start i32)
+      (field $end i32)))
+  (type $try-ir
+    (struct
+      (field $result i32)
+      (field $clauses $list<(ref $catch-ir)>)
+      (field $start i32)
+      (field $end i32)))
+  (@abi.type $tag-ir (record "params" "start" "end"))
+  (@abi.type $catch-ir (record "kind" "tag" "target" "start" "end"))
+  (@abi.type $try-ir (record "result" "clauses" "start" "end"))
+  (type $import-ir (struct (field $module $bytes) (field $name $bytes)))
+  (@abi.type $import-ir (record "module" "name"))
   (type $export-ir (struct (field $name $bytes) (field $index i32)))
+  (@abi.type $export-ir (record "name" "index"))
   (func $ir.value-type
     (param $t i32)
     (result i32)

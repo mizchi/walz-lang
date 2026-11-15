@@ -1,0 +1,29 @@
+{
+  "imports": [
+    {
+      "module": "test:borrow-lifetimes/host",
+      "name": "make",
+      "params": [],
+      "result": "(resource test:borrow-lifetimes/host/file)",
+      "suspends": false,
+      "capability": "files"
+    },
+    {
+      "module": "test:borrow-lifetimes/host",
+      "name": "read",
+      "params": ["(borrow test:borrow-lifetimes/host/file)"],
+      "result": "i32",
+      "suspends": true,
+      "capability": "files"
+    },
+    {
+      "module": "test:borrow-lifetimes/host",
+      "name": "[resource-drop]file",
+      "params": ["i32"],
+      "result": "unit",
+      "suspends": false,
+      "capability": "files",
+      "resource": {"kind": "test:borrow-lifetimes/host/file", "operation": "close"}
+    }
+  ]
+}

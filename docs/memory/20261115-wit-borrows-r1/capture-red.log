@@ -1,0 +1,28 @@
+✖ async resource borrows retire captures after completion and close (7239.599583ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7365.462041
+
+✖ failing tests:
+
+test at runtime/native-borrows.test.mjs:10:1
+✖ async resource borrows retire captures after completion and close (7239.599583ms)
+  AssertionError [ERR_ASSERTION]: completed borrowed host resources must not stay in capture tables
+  
+  12 !== 0
+  
+      at TestContext.<anonymous> (file:///Users/mz/ghq/github.com/mizchi/wlt-lang/runtime/native-borrows.test.mjs:34:42)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 12,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

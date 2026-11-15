@@ -1,0 +1,39 @@
+✔ async resource borrows retire captures after completion and close (5768.414084ms)
+✖ canonical ABI enforces loans across yield and cooperative cancellation (507.341375ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6357.4725
+
+✖ failing tests:
+
+test at runtime/native-borrows.test.mjs:72:1
+✖ canonical ABI enforces loans across yield and cooperative cancellation (507.341375ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /owned resource while borrowed/. Input:
+  
+  'RuntimeError: borrow handles still remain at the end of the call'
+  
+      at async TestContext.<anonymous> (file:///Users/mz/ghq/github.com/mizchi/wlt-lang/runtime/native-borrows.test.mjs:84:9)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: RuntimeError: borrow handles still remain at the end of the call
+        at AsyncTask.validateResourceBorrowScope (file:///private/var/folders/_h/_rf455xj4h3_3g6z86pg244c0000gn/T/walz-canonical-borrows-peQ0yu/native.js:2335:17)
+        at AsyncTask.cancel (file:///private/var/folders/_h/_rf455xj4h3_3g6z86pg244c0000gn/T/walz-canonical-borrows-peQ0yu/native.js:2964:14)
+        at AsyncTask.reject (file:///private/var/folders/_h/_rf455xj4h3_3g6z86pg244c0000gn/T/walz-canonical-borrows-peQ0yu/native.js:3095:14)
+        at handleError (file:///private/var/folders/_h/_rf455xj4h3_3g6z86pg244c0000gn/T/walz-canonical-borrows-peQ0yu/native.js:3699:14)
+        at runCallback (file:///private/var/folders/_h/_rf455xj4h3_3g6z86pg244c0000gn/T/walz-canonical-borrows-peQ0yu/native.js:3844:11)
+        at continueWithEvent (file:///private/var/folders/_h/_rf455xj4h3_3g6z86pg244c0000gn/T/walz-canonical-borrows-peQ0yu/native.js:3854:16)
+        at file:///private/var/folders/_h/_rf455xj4h3_3g6z86pg244c0000gn/T/walz-canonical-borrows-peQ0yu/native.js:3632:11
+        at onResume (file:///private/var/folders/_h/_rf455xj4h3_3g6z86pg244c0000gn/T/walz-canonical-borrows-peQ0yu/native.js:2855:13)
+        at Object.resume (file:///private/var/folders/_h/_rf455xj4h3_3g6z86pg244c0000gn/T/walz-canonical-borrows-peQ0yu/native.js:1132:26)
+        at ComponentAsyncState.resumeThread (file:///private/var/folders/_h/_rf455xj4h3_3g6z86pg244c0000gn/T/walz-canonical-borrows-peQ0yu/native.js:1151:14),
+    expected: /owned resource while borrowed/,
+    operator: 'rejects',
+    diff: 'simple'
+  }

@@ -1,5 +1,10 @@
 # Implementation
 
+The Rust implementation below remains the main compiler. A separate
+[compiler written in Walz](selfhost.md) self-compiles its bounded Core subset and
+provides an optional synchronous resource entry. See the
+[current coverage matrix](selfhost-parity.md#current-status) for the boundary.
+
 ```text
 ファイル解決・walz:core の静的展開 → S 式の正規化・静的な名前解決
   → マクロ宣言・汎用テンプレートの収集

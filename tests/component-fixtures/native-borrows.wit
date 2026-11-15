@@ -1,0 +1,19 @@
+package test:borrow-lifetimes;
+
+interface host {
+  resource file;
+  make: func() -> file;
+  read: async func(f: borrow<file>) -> s32;
+}
+
+interface api {
+  use host.{file};
+  make: func() -> file;
+  close: func(f: file);
+  read: async func(f: borrow<file>) -> s32;
+  twice: async func(f: borrow<file>) -> s32;
+  rejected: async func(f: borrow<file>) -> result<s32, s32>;
+  scoped: async func() -> s32;
+}
+
+world guest { import host; export api; }

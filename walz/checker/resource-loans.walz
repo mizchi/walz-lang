@@ -1,0 +1,527 @@
+(module
+  (@use "walz:core"
+    (type $list)
+    (type $result)
+    (type $list-builder)
+    (func $list-builder.new)
+    (func $list-builder.push)
+    (func $list-builder.finish))
+  (@export
+    (type $resource-loan-event)
+    (type $resource-loan-error)
+    (type $resource-loan-output)
+    (opaque $resource-loan-proof)
+    (func $resource-loans.certify)
+    (func $resource-loans.certify-outputs)
+    (func $resource-loans.length))
+  ;; A trace certificate is not a certificate for an arbitrary source program.
+  (type $resource-loan-event
+    (struct
+      (field $op i32)
+      (field $a i32)
+      (field $b i32)
+      (field $c i32)
+      (field $start i32)
+      (field $end i32)))
+  (@abi.type $resource-loan-event (record "op" "a" "b" "c" "start" "end"))
+  (type $resource-loan-error (struct (field $event i32) (field $reason i32)))
+  (@abi.type $resource-loan-error (record "event" "reason"))
+  (type $resource-loan-output (struct (field $owner i32) (field $identity i32)))
+  (@abi.type $resource-loan-output (record "owner" "identity"))
+  (type $resource-loan-proof
+    (struct
+      (field $events $list<(ref $resource-loan-event)>)
+      (field $outputs $list<(ref $resource-loan-output)>)))
+  (type $Ints (array (mut i32)))
+  (type $Loan
+    (struct
+      (field $id i32)
+      (field $owner i32)
+      (field $type i32)
+      (field $task i32)
+      (field $parent i32)
+      (field $phase (mut i32))))
+  (type $Loans (array (mut (ref null $Loan))))
+  (type $State
+    (struct
+      (field $owners (ref $Ints))
+      (field $expected (ref $Ints))
+      (field $tasks (ref $Ints))
+      (field $loans (ref $Loans))
+      (field $history (ref $Loans))
+      (field $count (mut i32))
+      (field $work (mut i32))
+      (field $at (mut i32))
+      (field $error (mut (ref null $resource-loan-error))))
+  )
+  (func $bad
+    (param $s (ref $State))
+    (param $why i32)
+    (@effect reads writes allocates)
+    (if
+      (ref.is_null (struct.get $State $error $s))
+      (then
+        (struct.set $State $error $s
+          (struct.new $resource-loan-error (struct.get $State $at $s) $why)))
+      (else (nop))))
+
+  (func $charge
+    (param $s (ref $State))
+    (param $n i32)
+    (@effect reads writes allocates)
+    (block
+      (struct.set $State $work $s (+ (struct.get $State $work $s) $n))
+      (if (> (struct.get $State $work $s) 1048576) (then (call $bad $s 7)) (else (nop))))
+  )
+
+  (func $id
+    (param $n i32)
+    (param $limit i32)
+    (result i32)
+    (@effect pure)
+    (i32.lt_u $n $limit))
+
+  (func $shape
+    (param $e (ref $resource-loan-event))
+    (result i32)
+    (@effect pure)
+    (@let
+      (($op (struct.get $resource-loan-event $op $e))
+       ($a (struct.get $resource-loan-event $a $e))
+       ($b (struct.get $resource-loan-event $b $e))
+       ($c (struct.get $resource-loan-event $c $e)))
+      (block
+        (result i32)
+        (if
+          (i32.eqz
+            (&&
+              (>= (struct.get $resource-loan-event $start $e) 0)
+              (&&
+                (>=
+                  (struct.get $resource-loan-event $end $e)
+                  (struct.get $resource-loan-event $start $e))
+                (<= (struct.get $resource-loan-event $end $e) 1048576))))
+          (then (return 0))
+          (else (nop)))
+        (if
+          (= $op 12)
+          (then
+            (return (&& (= $a 0) (&& (= $b 0) (= $c 0))))
+          )
+          (else (nop)))
+        (if
+          (|| (= $op 0) (= $op 2))
+          (then
+            (return (&& (call $id $a 4096) (&& (call $id $b 4096) (= $c 0))))
+          )
+          (else (nop)))
+        (if
+          (= $op 1)
+          (then
+            (return (&& (call $id $a 4096) (&& (call $id $b 4096) (call $id $c 4096))))
+          )
+          (else (nop)))
+        (if
+          (|| (= $op 4) (|| (= $op 5) (= $op 13)))
+          (then
+            (return (&& (call $id $a 4096) (&& (call $id $b 4096) (call $id $c 1024))))
+          )
+          (else (nop)))
+        (if
+          (= $op 6)
+          (then
+            (return (&& (call $id $a 4096) (&& (call $id $b 1024) (= $c 0))))
+          )
+          (else (nop)))
+        (&&
+          (|| (&& (>= $op 3) (<= $op 11)) (= $op 14))
+          (&& (call $id $a 1024) (&& (= $b 0) (= $c 0))))
+      )))
+
+  (func $history
+    (param $s (ref $State))
+    (result $list<(ref $Loan)>)
+    (@effect reads writes allocates)
+    (@let
+      (($b (call $list-builder.new<(ref $Loan)>))
+       ($count (struct.get $State $count $s)))
+      (block
+        (result $list<(ref $Loan)>)
+        (call $charge $s $count)
+        (@for $i
+          (bind $i i32 0)
+          (while (< $i $count))
+          (step (+ $i 1))
+          (call $list-builder.push<(ref $Loan)> $b
+            (ref.as_non_null (array.get $Loans (struct.get $State $history $s) $i))))
+        (call $list-builder.finish<(ref $Loan)> $b))))
+
+  (func $running
+    (param $s (ref $State))
+    (param $task i32)
+    (result i32)
+    (@effect reads)
+    (@let $phase (array.get $Ints (struct.get $State $tasks $s) $task)
+      (|| (= $phase 1) (= $phase 2))))
+
+  (func $unlent
+    (param $s (ref $State))
+    (param $owner i32)
+    (param $parent i32)
+    (@effect reads writes allocates)
+    (@for-each $l (call $history $s)
+      (if
+        (&&
+          (!= (struct.get $Loan $phase $l) 3)
+          (if
+            (result i32)
+            (>= $parent 0)
+            (then (= (struct.get $Loan $parent $l) $parent))
+            (else (= (struct.get $Loan $owner $l) $owner))))
+        (then (call $bad $s 3))
+        (else (nop))))
+  )
+
+  (func $task-end
+    (param $s (ref $State))
+    (param $task i32)
+    (@effect reads writes allocates)
+    (@for-each $l (call $history $s)
+      (if
+        (&& (= (struct.get $Loan $task $l) $task) (= (struct.get $Loan $phase $l) 1))
+        (then (call $bad $s 4))
+        (else (nop))))
+  )
+
+  (func $loan
+    (param $s (ref $State))
+    (param $id i32)
+    (param $task i32)
+    (result (ref null $Loan))
+    (@effect reads writes allocates)
+    (@let $l (array.get $Loans (struct.get $State $loans $s) $id)
+      (block
+        (result (ref null $Loan))
+        (if (ref.is_null $l) (then (block (call $bad $s 1) (return $l))) (else (nop)))
+        (if
+          (||
+            (!= (struct.get $Loan $phase (ref.as_non_null $l)) 1)
+            (||
+              (!= (struct.get $Loan $task (ref.as_non_null $l)) $task)
+              (i32.eqz (call $running $s $task))))
+          (then (call $bad $s 1))
+          (else (nop)))
+        $l)))
+
+  (func $lend
+    (param $s (ref $State))
+    (param $id i32)
+    (param $owner i32)
+    (param $ty i32)
+    (param $task i32)
+    (param $parent i32)
+    (@effect reads writes allocates)
+    (block
+      (if
+        (i32.eqz (ref.is_null (array.get $Loans (struct.get $State $loans $s) $id)))
+        (then (call $bad $s 2))
+        (else (nop)))
+      (if (i32.eqz (call $running $s $task)) (then (call $bad $s 5)) (else (nop)))
+      (if
+        (ref.is_null (struct.get $State $error $s))
+        (then
+          (@let $l (struct.new $Loan $id $owner $ty $task $parent 1)
+            (block
+              (array.set $Loans (struct.get $State $loans $s) $id $l)
+              (array.set $Loans
+                (struct.get $State $history $s)
+                (struct.get $State $count $s)
+                $l)
+              (struct.set $State $count $s (+ (struct.get $State $count $s) 1))))
+        )
+        (else (nop))))
+  )
+
+  (func $step
+    (param $s (ref $State))
+    (param $e (ref $resource-loan-event))
+    (@effect reads writes allocates)
+    (@let
+      (($op (struct.get $resource-loan-event $op $e))
+       ($a (struct.get $resource-loan-event $a $e))
+       ($b (struct.get $resource-loan-event $b $e))
+       ($c (struct.get $resource-loan-event $c $e))
+       ($owners (struct.get $State $owners $s))
+       ($tasks (struct.get $State $tasks $s)))
+      (block
+        (if
+          (= $op 0)
+          (then
+            (block
+              (if
+                (!= (array.get $Ints $owners $a) -1)
+                (then (call $bad $s 2))
+                (else (nop)))
+              (array.set $Ints $owners $a $b)
+              (return)))
+          (else (nop)))
+        (if
+          (|| (= $op 1) (= $op 2))
+          (then
+            (@let $ty (array.get $Ints $owners $a)
+              (block
+                (if (< $ty 0) (then (call $bad $s 1)) (else (nop)))
+                (if
+                  (!= $ty (if (result i32) (= $op 1) (then $c) (else $b)))
+                  (then (call $bad $s 8))
+                  (else (nop)))
+                (call $unlent $s $a -1)
+                (if
+                  (= $op 1)
+                  (then
+                    (block
+                      (if
+                        (!= (array.get $Ints $owners $b) -1)
+                        (then (call $bad $s 2))
+                        (else (nop)))
+                      (array.set $Ints $owners $b $ty)))
+                  (else (nop)))
+                (array.set $Ints $owners $a -2)
+                (return))))
+          (else (nop)))
+        (if
+          (= $op 3)
+          (then
+            (block
+              (if
+                (!= (array.get $Ints $tasks $a) 0)
+                (then (call $bad $s 2))
+                (else (nop)))
+              (array.set $Ints $tasks $a 1)
+              (return)))
+          (else (nop)))
+        (if
+          (= $op 4)
+          (then
+            (@let $ty (array.get $Ints $owners $b)
+              (block
+                (if (< $ty 0) (then (call $bad $s 1)) (else (nop)))
+                (call $lend $s $a $b $ty $c -1)
+                (return))))
+          (else (nop)))
+        (if
+          (= $op 13)
+          (then
+            (@let $l (array.get $Loans (struct.get $State $loans $s) $b)
+              (block
+                (if
+                  (ref.is_null $l)
+                  (then (block (call $bad $s 1) (return)))
+                  (else (nop)))
+                (@let $p (ref.as_non_null $l)
+                  (block
+                    (if
+                      (!= (struct.get $Loan $phase $p) 1)
+                      (then (call $bad $s 1))
+                      (else (nop)))
+                    (call $lend $s $a
+                      (struct.get $Loan $owner $p)
+                      (struct.get $Loan $type $p)
+                      $c
+                      $b)))
+                (return))))
+          (else (nop)))
+        (if
+          (|| (= $op 5) (= $op 6))
+          (then
+            (@let $l (call $loan $s $a (if (result i32) (= $op 5) (then $c) (else $b)))
+              (block
+                (if (ref.is_null $l) (then (return)) (else (nop)))
+                (@let $p (ref.as_non_null $l)
+                  (if
+                    (= $op 5)
+                    (then
+                      (if
+                        (!= (struct.get $Loan $type $p) $b)
+                        (then (call $bad $s 8))
+                        (else (nop))))
+                    (else
+                      (block (call $unlent $s -1 $a) (struct.set $Loan $phase $p 2))))
+                )
+                (return))))
+          (else (nop)))
+        (if
+          (= $op 12)
+          (then
+            (block
+              (call $charge $s 5120)
+              (@for $i
+                (bind $i i32 0)
+                (while (< $i 4096))
+                (step (+ $i 1))
+                (@let
+                  (($actual (array.get $Ints $owners $i))
+                   ($expected (array.get $Ints (struct.get $State $expected $s) $i)))
+                  (if
+                    (>= $expected 0)
+                    (then
+                      (if
+                        (< $actual 0)
+                        (then (call $bad $s 1))
+                        (else
+                          (if
+                            (!= $actual $expected)
+                            (then (call $bad $s 8))
+                            (else (nop))))
+                      ))
+                    (else (if (>= $actual 0) (then (call $bad $s 9)) (else (nop))))
+                  )))
+              (@for $i
+                (bind $i i32 0)
+                (while (< $i 1024))
+                (step (+ $i 1))
+                (if
+                  (&&
+                    (!= (array.get $Ints $tasks $i) 0)
+                    (!= (array.get $Ints $tasks $i) 5))
+                  (then (call $bad $s 9))
+                  (else (nop))))
+              (return)))
+          (else (nop)))
+        (if
+          (= $op 11)
+          (then
+            (block
+              (if
+                (i32.eqz
+                  (||
+                    (= (array.get $Ints $tasks $a) 3)
+                    (||
+                      (= (array.get $Ints $tasks $a) 4)
+                      (= (array.get $Ints $tasks $a) 6))))
+                (then (call $bad $s 5))
+                (else (nop)))
+              (@for-each $l (call $history $s)
+                (if
+                  (= (struct.get $Loan $task $l) $a)
+                  (then (struct.set $Loan $phase $l 3))
+                  (else (nop))))
+              (array.set $Ints $tasks $a 5)
+              (return)))
+          (else (nop)))
+        (if (i32.eqz (call $running $s $a)) (then (call $bad $s 5)) (else (nop)))
+        (if (= $op 8) (then (array.set $Ints $tasks $a 2)) (else (nop)))
+        (if
+          (|| (= $op 9) (|| (= $op 10) (= $op 14)))
+          (then
+            (block
+              (if
+                (&& (= $op 10) (!= (array.get $Ints $tasks $a) 2))
+                (then (call $bad $s 5))
+                (else (nop)))
+              (call $task-end $s $a)
+              (array.set $Ints $tasks $a
+                (if
+                  (result i32)
+                  (= $op 14)
+                  (then 6)
+                  (else (if (result i32) (= $op 9) (then 3) (else 4))))
+              )))
+          (else (nop))))
+    ))
+
+  (func $resource-loans.certify-outputs
+    (param $events $list<(ref $resource-loan-event)>)
+    (param $outputs $list<(ref $resource-loan-output)>)
+    (result $result<(ref $resource-loan-proof),(ref $resource-loan-error)>)
+    (@effect reads writes allocates)
+    (@let
+      (($n (@list.len (ref $resource-loan-event) $events))
+       ($s
+         (struct.new $State
+           (array.new $Ints -1 4096)
+           (array.new $Ints -1 4096)
+           (array.new $Ints 0 1024)
+           (array.new $Loans (ref.null $Loan) 4096)
+           (array.new $Loans (ref.null $Loan) 4096)
+           0
+           0
+           0
+           (ref.null $resource-loan-error))))
+      (block
+        (result $result<(ref $resource-loan-proof),(ref $resource-loan-error)>)
+        (if
+          (|| (= $n 0) (> $n 32768))
+          (then
+            (return
+              (@result.err
+                (struct.new $resource-loan-error
+                  -1
+                  (if (result i32) (= $n 0) (then 6) (else 7))))
+            ))
+          (else (nop)))
+        (if
+          (> (@list.len (ref $resource-loan-output) $outputs) 256)
+          (then (return (@result.err (struct.new $resource-loan-error -1 7))))
+          (else (nop)))
+        (@for-each $o $outputs
+          (@let
+            (($id (struct.get $resource-loan-output $owner $o))
+             ($ty (struct.get $resource-loan-output $identity $o)))
+            (block
+              (if
+                (|| (i32.ge_u $id 4096) (i32.ge_u $ty 4096))
+                (then (return (@result.err (struct.new $resource-loan-error -1 6))))
+                (else (nop)))
+              (if
+                (>= (array.get $Ints (struct.get $State $expected $s) $id) 0)
+                (then (return (@result.err (struct.new $resource-loan-error -1 2))))
+                (else (nop)))
+              (array.set $Ints (struct.get $State $expected $s) $id $ty))))
+        (@for $i
+          (bind $i i32 0)
+          (while (< $i $n))
+          (step (+ $i 1))
+          (@let $e (@list.get (ref $resource-loan-event) $events $i)
+            (block
+              (struct.set $State $at $s $i)
+              (call $charge $s 1)
+              (if (i32.eqz (call $shape $e)) (then (call $bad $s 6)) (else (nop)))
+              (if
+                (&& (= (struct.get $resource-loan-event $op $e) 12) (!= $i (- $n 1)))
+                (then (call $bad $s 6))
+                (else (nop)))
+              (if
+                (ref.is_null (struct.get $State $error $s))
+                (then (call $step $s $e))
+                (else (nop)))
+              (if
+                (i32.eqz (ref.is_null (struct.get $State $error $s)))
+                (then
+                  (return (@result.err (ref.as_non_null (struct.get $State $error $s))))
+                )
+                (else (nop))))
+          ))
+        (if
+          (!=
+            (struct.get $resource-loan-event $op
+              (@list.get (ref $resource-loan-event) $events (- $n 1)))
+            12)
+          (then (return (@result.err (struct.new $resource-loan-error (- $n 1) 6))))
+          (else (nop)))
+        (@result.ok (struct.new $resource-loan-proof $events $outputs))))
+  )
+
+  (func $resource-loans.length
+    (param $p (ref $resource-loan-proof))
+    (result i32)
+    (@effect pure)
+    (@list.len (ref $resource-loan-event) (struct.get $resource-loan-proof $events $p)))
+  ;; The original API retains its empty-output contract.
+  (func $resource-loans.certify
+    (param $events $list<(ref $resource-loan-event)>)
+    (result $result<(ref $resource-loan-proof),(ref $resource-loan-error)>)
+    (@effect reads writes allocates)
+    (call $resource-loans.certify-outputs $events
+      (@list.new (ref $resource-loan-output))))
+)

@@ -29,8 +29,11 @@
   ;; into another compile request; only immutable snapshots cross the ABI.
   (type $Counters (array (mut i32)))
   (type $profile-state
-    (struct (field $counts (ref $Counters)) (field $files (ref $Counters))
-      (field $functions (mut (ref null $list-builder<(ref $profile-function)>)))))
+    (struct
+      (field $counts (ref $Counters))
+      (field $files (ref $Counters))
+      (field $functions (mut (ref null $list-builder<(ref $profile-function)>))))
+  )
   (type $profile-function
     (struct
       (field $declaration $bytes)
@@ -86,6 +89,7 @@
       (field $syntax-storage i32)
       (field $syntax-visits i32)
       (field $syntax-atom-hits i32)
+      (field $syntax-form-hits i32)
       (field $files $list<(ref $profile-file)>)))
   (@abi.type $profile-stats
     (record "signature-requests" "signature-hits" "signature-computations"
@@ -96,14 +100,15 @@
       "function-instances" "alias-instances" "rendered-bytes" "layout-requests"
       "layout-hits" "layout-computations" "field-requests" "field-hits"
       "field-computations" "syntax-nodes" "syntax-storage" "syntax-visits"
-      "syntax-atom-hits" "files"))
+      "syntax-atom-hits" "syntax-form-hits" "files"))
   (func $profile.new
     (result (ref $profile-state))
     (@effect allocates)
-    (struct.new $profile-state (array.new $Counters 0 34) (array.new $Counters 0 260)
+    (struct.new $profile-state
+      (array.new $Counters 0 35)
+      (array.new $Counters 0 260)
       (ref.null $list-builder<(ref $profile-function)>)))
-
-  ;; Separate opt-in inventory: the existing v4 counter snapshot is unchanged.
+  ;; Separate opt-in inventory: the counter snapshot is unchanged.
   (func $profile.enable-inventory
     (param $p (ref $profile-state))
     (@effect writes allocates)
@@ -114,26 +119,35 @@
     (param $p (ref null $profile-state))
     (result i32)
     (@effect reads)
-    (if (result i32) (ref.is_null $p) (then 0)
-      (else (i32.eqz (ref.is_null
-        (struct.get $profile-state $functions (ref.as_non_null $p)))))))
+    (if
+      (result i32)
+      (ref.is_null $p)
+      (then 0)
+      (else
+        (i32.eqz
+          (ref.is_null (struct.get $profile-state $functions (ref.as_non_null $p))))
+      )))
 
   (func $profile.function
     (param $p (ref $profile-state))
     (param $function (ref $profile-function))
     (@effect reads writes allocates)
     (call $list-builder.push<(ref $profile-function)>
-      (ref.as_non_null (struct.get $profile-state $functions $p)) $function))
+      (ref.as_non_null (struct.get $profile-state $functions $p))
+      $function))
 
   (func $profile.functions
     (param $p (ref $profile-state))
     (result $list<(ref $profile-function)>)
     (@effect reads writes allocates)
-    (if (result $list<(ref $profile-function)>)
+    (if
+      (result $list<(ref $profile-function)>)
       (ref.is_null (struct.get $profile-state $functions $p))
       (then (@list.new (ref $profile-function)))
-      (else (call $list-builder.finish<(ref $profile-function)>
-        (ref.as_non_null (struct.get $profile-state $functions $p))))))
+      (else
+        (call $list-builder.finish<(ref $profile-function)>
+          (ref.as_non_null (struct.get $profile-state $functions $p))))
+    ))
 
   (func $add
     (param $p (ref $profile-state))
@@ -268,6 +282,7 @@
     (param $storage i32)
     (param $visits i32)
     (param $hits i32)
+    (param $forms i32)
     (@effect writes)
     (if
       (ref.is_null $p)
@@ -278,7 +293,8 @@
             (array.set $Counters $counts 30 $nodes)
             (array.set $Counters $counts 31 $storage)
             (array.set $Counters $counts 32 $visits)
-            (array.set $Counters $counts 33 $hits))))
+            (array.set $Counters $counts 33 $hits)
+            (array.set $Counters $counts 34 $forms))))
     ))
 
   (func $profile.snapshot
@@ -348,5 +364,6 @@
           (array.get $Counters $a 31)
           (array.get $Counters $a 32)
           (array.get $Counters $a 33)
+          (array.get $Counters $a 34)
           (call $list-builder.finish<(ref $profile-file)> $out))))
   ))

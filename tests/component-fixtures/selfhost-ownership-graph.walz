@@ -1,0 +1,33 @@
+(module
+  (@use "walz:core" (type $list) (type $result))
+  (@use "../../walz/checker/ownership.walz" (type $ownership-error))
+  (@use "../../walz/checker/ownership-graph.walz"
+    (type $owner-graph-node)
+    (type $owner-context)
+    (func $owner-graph.analyze)
+    (func $owner-graph.certify)
+    (func $owner-graph.contexts))
+  (func $analyze
+    (export "analyze")
+    (param $nodes $list<(ref $owner-graph-node)>)
+    (param $entry i32)
+    (param $inputs $list<i32>)
+    (result $result<$list<(ref $owner-context)>,(ref $ownership-error)>)
+    (@effect reads writes allocates)
+    (@match (call $owner-graph.analyze $nodes $entry $inputs)
+      (@case err ($error) (@result.err $error))
+      (@case ok ($proof) (@result.ok (call $owner-graph.contexts $proof))))
+  )
+
+  (func $certify
+    (export "certify")
+    (param $nodes $list<(ref $owner-graph-node)>)
+    (param $entry i32)
+    (param $inputs $list<i32>)
+    (param $contexts $list<(ref $owner-context)>)
+    (result $result<i32,(ref $ownership-error)>)
+    (@effect reads writes allocates)
+    (@match (call $owner-graph.certify $nodes $entry $inputs $contexts)
+      (@case err ($error) (@result.err $error))
+      (@case ok ($proof) (@result.ok 1))))
+)

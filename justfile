@@ -75,6 +75,7 @@ proof file="examples/verified-laws.walz":
 
 proof-check:
     lean +v4.34.1 proof/Ownership.lean
+    lean +v4.34.1 proof/ResourceLoans.lean
     lean +v4.34.1 proof/Delivery.lean
     lean +v4.34.1 proof/Tasks.lean
     lean +v4.34.1 proof/Flow.lean
@@ -152,7 +153,7 @@ selfhost-check input compiler="target/selfhost":
 
 test-selfhost:
     cargo test --locked --test selfhost --test selfhost_gc_parity
-    node --expose-gc --test runtime/selfhost.test.mjs runtime/selfhost-checker.test.mjs runtime/selfhost-gc.test.mjs runtime/selfhost-front.test.mjs runtime/selfhost-parity.test.mjs runtime/selfhost-profile.test.mjs runtime/selfhost-order.test.mjs runtime/selfhost-syntax.test.mjs runtime/selfhost-tuning.test.mjs runtime/selfhost-abi.test.mjs runtime/selfhost-control.test.mjs runtime/selfhost-operators.test.mjs runtime/selfhost-sharing.test.mjs
+    node --expose-gc --test runtime/selfhost.test.mjs runtime/selfhost-checker.test.mjs runtime/selfhost-gc.test.mjs runtime/selfhost-front.test.mjs runtime/selfhost-parity.test.mjs runtime/selfhost-profile.test.mjs runtime/selfhost-order.test.mjs runtime/selfhost-syntax.test.mjs runtime/selfhost-tuning.test.mjs runtime/selfhost-abi.test.mjs runtime/selfhost-control.test.mjs runtime/selfhost-operators.test.mjs runtime/selfhost-sharing.test.mjs runtime/selfhost-ownership.test.mjs runtime/selfhost-imports.test.mjs
 
 build-selfhost-profile output="target/selfhost-profile/compiler":
     node runtime/build-core.mjs examples/selfhost/profile.walz {{quote(output)}}
@@ -202,6 +203,38 @@ test-selfhost-sharing:
 
 probe-selfhost-sharing input output optimizer:
     node runtime/selfhost-sharing-probe.mjs {{quote(input)}} {{quote(output)}} {{quote(optimizer)}}
+
+# Optional policy-aware compiler; emitted programs are synchronous Core Wasm.
+build-selfhost-resource-compiler output="target/selfhost-resource-compiler.wasm":
+    cargo run --locked --quiet -- build examples/selfhost/resource-compiler.walz --target core -o {{quote(output)}}
+
+compile-selfhost-resource input policies output compiler="target/selfhost-resource-compiler.wasm" discovery="target/selfhost-profile/compiler":
+    node runtime/selfhost-resource-compile.mjs {{quote(input)}} {{quote(policies)}} {{quote(output)}} {{quote(compiler)}} {{quote(discovery)}}
+
+test-selfhost-resource-codegen:
+    node --expose-gc --test runtime/selfhost-resource-codegen.test.mjs
+
+test-selfhost-resource-source:
+    node --expose-gc --test runtime/selfhost-resource-source.test.mjs runtime/selfhost-resource-policy.test.mjs
+
+test-selfhost-resource-loans:
+    lean +v4.34.1 proof/ResourceLoans.lean
+    node --expose-gc --test runtime/selfhost-resource-loans.test.mjs
+
+test-selfhost-ownership-precision:
+    node --expose-gc --test runtime/selfhost-ownership-precision.test.mjs
+
+test-selfhost-ownership-control:
+    node --expose-gc --test runtime/selfhost-ownership-graph.test.mjs runtime/selfhost-ownership-control.test.mjs runtime/selfhost-ownership-precision.test.mjs
+
+test-selfhost-exceptions:
+    node --expose-gc --test runtime/selfhost-exceptions.test.mjs
+
+test-selfhost-imports:
+    node --expose-gc --test runtime/selfhost-imports.test.mjs
+
+test-selfhost-ownership:
+    node --expose-gc --test runtime/selfhost-ownership.test.mjs runtime/selfhost-front.test.mjs
 
 # Fixed-point gate kept separate from the shorter frontend regression suite.
 test-selfhost-stage:
@@ -754,10 +787,18 @@ test-native-engine:
 
 # Original WIT identities, standard async producers and typed resource handles.
 test-native-worlds:
-    cargo test --locked --test native_async --test native_resources --test wit_world --test wit_bindings
+    cargo test --locked --test native_async --test native_resources --test native_borrows --test wit_world --test wit_bindings
     cargo build --locked --bin walz
-    node --expose-gc --test runtime/native-async.test.mjs runtime/native-resources.test.mjs
+    node --expose-gc --test runtime/native-async.test.mjs runtime/native-resources.test.mjs runtime/native-borrows.test.mjs runtime/jco-native-borrows.test.mjs
     pnpm exec playwright test runtime/e2e/native-world.spec.mjs
+    pnpm exec playwright test --config playwright.native-borrows.config.mjs
+
+test-native-borrows:
+    cargo test --locked --test native_borrows --test native_resources --test resources
+    node --expose-gc --test runtime/native-borrows.test.mjs runtime/jco-native-borrows.test.mjs
+
+test-native-borrows-e2e:
+    pnpm exec playwright test --config playwright.native-borrows.config.mjs
 
 # End-to-end developer workflows; records observed failures as well as successes.
 eval-usability id:

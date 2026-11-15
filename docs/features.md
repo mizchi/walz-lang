@@ -5,6 +5,9 @@
 Walz preserves WAT S-expressions and adds typed high-level syntax built on Wasm GC.
 Its main goals are small syntax, explicit boundaries, and straightforward static analysis.
 This page indexes current implementations; linked documents define the detailed rules for each feature.
+Language and runtime support below refers to the main Rust implementation unless
+an entry explicitly names the self-hosted compiler. Its supported subset and
+separate policy-aware resource entry are listed in the [current status matrix](selfhost-parity.md#current-status).
 See [Getting started](getting-started.md) for setup and the [Language guide](language-guide.md) for writing programs.
 
 <a id="構文型データ"></a>
@@ -46,7 +49,8 @@ Enumerate the types/functions to use from `walz:core`. This module does not impl
 | SIMD collections | Immutable dense bitmap and i32 columns; Boolean selection, fused counts and exact sums | Agent-local GC storage; construction copies data; compare resident and ABI-inclusive costs separately | [Collections](simd-collections.md), [library](../walz/simd/README.md) |
 | Dictionary columns | Unique string dictionaries with validated SIMD i32 codes; decoding, equality/IN selections and batched counts | Dictionary-local IDs, exact UTF-8 equality; no nullable or narrow-code representation yet | [Dictionary columns](dictionary-column.md) |
 | Table processing | Immutable relational verbs, fused f64x2 filters, aligned scans, bounded bulk numeric I/O, Arquero-style JS/TS facade and portable batches | Lazy caches add memory; 640-KiB raw transfer cap; scalar aggregates/string I/O; partial Arquero compatibility | [Tables](table.md) |
-| Compiler bootstrap | Walz-written parser, independent integer/GC validator/codegen, static modules, fixed forms, GC effect bounds, minimal core, bounded monomorphization and hygienic macros | Experimental subset; ownership/proof/ABI lowering and stage 1/2 checks remain | [Compiler parts](selfhost.md), [frontend contracts](selfhost-frontend.md) |
+| Self-hosted Core compiler | Walz-written parser, independent integer/GC validator and emitter, static modules, generics, macros, Core imports, native exceptions and bounded box ownership; byte-identical self-built stages | Experimental subset; floats/SIMD, broader source/core APIs, full proof/effect support and generated host adapters remain | [Current status](selfhost-parity.md#current-status), [frontend](selfhost-frontend.md), [stage verification](selfhost-stages.md) |
+| Self-hosted resource compiler | Optional explicit-policy entry; typed own/borrow, selected libraries and synchronous Core handle calls with scoped exception cleanup | Separate from ordinary `compileProject` and Playground; async execution, raw own/borrow exports and generated WIT/Component adapters remain closed | [Core resource compilation](selfhost-resource-codegen.md), [host protocol checks](selfhost-resource-hosts.md) |
 | Succinct data structures | Bitsets, rank/select, indexes, persistent Wasm instances, readonly shared payloads | Hosts must obey layout/publication/lifetime contracts | [Succinct](succinct.md) |
 
 See the source-generated [Standard API reference](stdlib-api.md) for exact parameters, results, and effects.

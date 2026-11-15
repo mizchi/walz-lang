@@ -1,0 +1,18 @@
+(module
+  (@use "walz:core" (type $borrow))
+  (type $File (@resource "test:borrow-lifetimes/host/file" $drop))
+  (import "test:borrow-lifetimes/host" "make" (func $make (result (@resource $File))))
+  (import "test:borrow-lifetimes/host" "read"
+    (func $read (param $f $borrow<$File>) (result i32)))
+  (import "test:borrow-lifetimes/host" "[resource-drop]file"
+    (func $drop (param $id i32)))
+  (func $twice
+    (param $f $borrow<$File>)
+    (result i32)
+    (@effect host reads suspends)
+    (+ (call $read $f) (call $read $f)))
+
+  (func $scoped
+    (result i32)
+    (@effect host reads writes allocates suspends)
+    (@using $f (call $make) (call $twice $f))))

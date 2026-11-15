@@ -1,0 +1,28 @@
+(module
+  (@use "walz:core" (type $list) (type $result))
+  (@use "../../walz/checker/resource-loans.walz"
+    (type $resource-loan-event)
+    (type $resource-loan-error)
+    (type $resource-loan-output)
+    (func $resource-loans.certify)
+    (func $resource-loans.certify-outputs)
+    (func $resource-loans.length))
+  (func $certify
+    (export "certify")
+    (param $events $list<(ref $resource-loan-event)>)
+    (result $result<i32,(ref $resource-loan-error)>)
+    (@effect reads writes allocates)
+    (@match (call $resource-loans.certify $events)
+      (@case ok ($proof) (@result.ok (call $resource-loans.length $proof)))
+      (@case err ($error) (@result.err $error))))
+
+  (func $certify-outputs
+    (export "certify-outputs")
+    (param $events $list<(ref $resource-loan-event)>)
+    (param $outputs $list<(ref $resource-loan-output)>)
+    (result $result<i32,(ref $resource-loan-error)>)
+    (@effect reads writes allocates)
+    (@match (call $resource-loans.certify-outputs $events $outputs)
+      (@case ok ($proof) (@result.ok (call $resource-loans.length $proof)))
+      (@case err ($e) (@result.err $e))))
+)

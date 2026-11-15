@@ -12,7 +12,8 @@
     (type $atom-table)
     (func $atom-table.new)
     (func $atom-table.find)
-    (func $atom-table.insert))
+    (func $atom-table.insert)
+    (func $atom-table.eligible))
   (@use "./limits.walz" (func $limits.work))
   (@use "../parser/parser.walz"
     (type $node)
@@ -42,7 +43,8 @@
       (field $profile (ref null $profile-state))
       (field $atoms (ref $atom-table))
       (field $visits (mut i32))
-      (field $hits (mut i32))))
+      (field $hits (mut i32))
+      (field $form-hits (mut i32))))
   (func $fail
     (param $s (ref $State))
     (param $n (ref $tree))
@@ -94,10 +96,14 @@
         )
         (else (nop)))
       (if
-        (>=
-          (call $list-builder.len<(ref $node)> (struct.get $State $nodes $s))
-          (call $syntax.node-limit))
-        (then (block (call $fail $s $n 150 8) (return -1)))
+        (&& (!= (struct.get $tree $kind $n) 2) (!= (struct.get $tree $kind $n) 8))
+        (then
+          (if
+            (>=
+              (call $list-builder.len<(ref $node)> (struct.get $State $nodes $s))
+              (call $syntax.node-limit))
+            (then (block (call $fail $s $n 150 8) (return -1)))
+            (else (nop))))
         (else (nop)))
       (@let
         (($kind (struct.get $tree $kind $n))
@@ -124,6 +130,20 @@
           (if
             (i32.eqz (ref.is_null (struct.get $State $error $s)))
             (then (return -1))
+            (else (nop)))
+          (if
+            (&& (= $kind 2) (call $atom-table.eligible $n))
+            (then
+              (@let $found (call $atom-table.find (struct.get $State $atoms $s) $n)
+                (if
+                  (>= $found 0)
+                  (then
+                    (block
+                      (struct.set $State $form-hits $s
+                        (+ (struct.get $State $form-hits $s) 1))
+                      (return $found)))
+                  (else (nop))))
+            )
             (else (nop)))
           (if
             (>=
@@ -157,7 +177,7 @@
                 (call $node.indexed $kind $value $children $id))
               (call $list-builder.push<(ref $tree)> (struct.get $State $origins $s) $n)
               (if
-                (&& (= $kind 0) (<= (@bytes.len $value) 64))
+                (call $atom-table.eligible $n)
                 (then
                   (if
                     (i32.eqz
@@ -199,7 +219,7 @@
     (result $result<(ref $mapped-syntax), (ref $project-error)>)
     (@effect reads writes allocates)
     (@let $s
-      (struct.new $State (call $list-builder.new<(ref $node)>) (call $list-builder.new<(ref $tree)>) 0 (ref.null $project-error) $profile (call $atom-table.new) 0 0)
+      (struct.new $State (call $list-builder.new<(ref $node)>) (call $list-builder.new<(ref $tree)>) 0 (ref.null $project-error) $profile (call $atom-table.new) 0 0 0)
       (block
         (result $result<(ref $mapped-syntax), (ref $project-error)>)
         (drop (call $copy $s $root 0))
@@ -207,7 +227,8 @@
           (call $list-builder.len<(ref $node)> (struct.get $State $nodes $s))
           (struct.get $State $storage $s)
           (struct.get $State $visits $s)
-          (struct.get $State $hits $s))
+          (struct.get $State $hits $s)
+          (struct.get $State $form-hits $s))
         (if
           (i32.eqz (ref.is_null (struct.get $State $error $s)))
           (then

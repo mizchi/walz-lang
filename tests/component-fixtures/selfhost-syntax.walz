@@ -196,4 +196,42 @@
           (@case ok ($syntax)
             (@result.ok (@list.len (ref $node) (call $syntax.nodes $syntax))))
         ))))
-)
+
+  (func $share-forms
+    (export "share-forms")
+    (param $specs $list<(ref $atom-spec)>)
+    (result $result<i32,(ref $project-error)>)
+    (@effect reads writes allocates)
+    (@let $items (call $list-builder.new<(ref $tree)>)
+      (block
+        (result $result<i32,(ref $project-error)>)
+        (@for-each $spec $specs
+          (@let $atom
+            (struct.new $tree 0 (struct.get $atom-spec $value $spec) (@list.new (ref $tree)) (struct.get $atom-spec $file $spec) (struct.get $atom-spec $start $spec) (struct.get $atom-spec $end $spec))
+            (call $list-builder.push<(ref $tree)> $items
+              (struct.new $tree
+                2
+                (@bytes.new)
+                (@list.new
+                  (ref $tree)
+                  (struct.new $tree
+                    0
+                    (@string.bytes "i32.const")
+                    (@list.new (ref $tree))
+                    (struct.get $atom-spec $file $spec)
+                    (struct.get $atom-spec $start $spec)
+                    (struct.get $atom-spec $end $spec))
+                  $atom)
+                0
+                0
+                1))))
+        (@match
+          (call $syntax-tree.build (struct.new $tree 2 (@bytes.new) (call $list-builder.finish<(ref $tree)> $items) 0 0 0) (ref.null $profile-state))
+          (@case err ($e) (@result.err $e))
+          (@case ok ($mapped)
+            (@result.ok
+              (@list.len
+                (ref $node)
+                (call $syntax.nodes (call $syntax-tree.syntax $mapped))))
+          ))))
+  ))

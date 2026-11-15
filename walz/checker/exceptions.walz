@@ -1,0 +1,265 @@
+(module
+  (@use "walz:core" (type $list) (type $result))
+  (@use "../parser/diagnostic.walz" (type $diagnostic))
+  (@use "../core/bytes.walz" (func $bytes.equal))
+  (@use "./ir.walz"
+    (type $instruction-ir)
+    (type $function-ir)
+    (type $gc-type-ir)
+    (type $tag-ir)
+    (type $catch-ir)
+    (type $try-ir)
+    (type $export-ir))
+  (@use "./gc-types.walz" (func $gc.value-valid))
+  (@export (func $exceptions.validate) (func $exceptions.work))
+  (func $range
+    (param $a i32)
+    (param $b i32)
+    (result i32)
+    (@effect pure)
+    (&& (>= $a 0) (&& (>= $b $a) (<= $b 1048576))))
+  ;; This checks descriptor shape. Catch destinations are checked against the
+  ;; actual outer control stack on every try_table instruction by stack.walz.
+  (func $exceptions.validate
+    (param $types $list<(ref $gc-type-ir)>)
+    (param $tags $list<(ref $tag-ir)>)
+    (param $tables $list<(ref $try-ir)>)
+    (param $function-exports $list<(ref $export-ir)>)
+    (param $tag-exports $list<(ref $export-ir)>)
+    (result $result<i32,(ref $diagnostic)>)
+    (@effect reads writes allocates)
+    (block
+      (result $result<i32,(ref $diagnostic)>)
+      (if
+        (||
+          (> (@list.len (ref $tag-ir) $tags) 1024)
+          (||
+            (> (@list.len (ref $try-ir) $tables) 262144)
+            (>
+              (+
+                (@list.len (ref $export-ir) $function-exports)
+                (@list.len (ref $export-ir) $tag-exports))
+              1024)))
+        (then (return (@result.err (struct.new $diagnostic 150 0 0))))
+        (else (nop)))
+      (@loop $tag-scan
+        (bind $i i32 0)
+        (bind $total i32 0)
+        (if
+          (= $i (@list.len (ref $tag-ir) $tags))
+          (then (nop))
+          (else
+            (@let
+              (($d (@list.get (ref $tag-ir) $tags $i))
+               ($params (struct.get $tag-ir $params $d)))
+              (block
+                (if
+                  (i32.eqz
+                    (call $range
+                      (struct.get $tag-ir $start $d)
+                      (struct.get $tag-ir $end $d)))
+                  (then (return (@result.err (struct.new $diagnostic 117 0 0))))
+                  (else (nop)))
+                (if
+                  (||
+                    (> (@list.len i32 $params) 256)
+                    (> (+ $total (@list.len i32 $params)) 8192))
+                  (then (return (@result.err (struct.new $diagnostic 150 0 0))))
+                  (else (nop)))
+                (@for-each $p $params
+                  (if
+                    (i32.eqz
+                      (call $gc.value-valid $types $p
+                        (@list.len (ref $gc-type-ir) $types)))
+                    (then (return (@result.err (struct.new $diagnostic 104 0 0))))
+                    (else (nop))))
+                (@recur $tag-scan (+ $i 1) (+ $total (@list.len i32 $params))))
+            ))))
+      (@loop $table-scan
+        (bind $i i32 0)
+        (bind $total i32 0)
+        (if
+          (= $i (@list.len (ref $try-ir) $tables))
+          (then (nop))
+          (else
+            (@let
+              (($d (@list.get (ref $try-ir) $tables $i))
+               ($t (struct.get $try-ir $result $d))
+               ($clauses (struct.get $try-ir $clauses $d)))
+              (block
+                (if
+                  (i32.eqz
+                    (call $range
+                      (struct.get $try-ir $start $d)
+                      (struct.get $try-ir $end $d)))
+                  (then (return (@result.err (struct.new $diagnostic 117 0 0))))
+                  (else (nop)))
+                (if
+                  (i32.eqz
+                    (||
+                      (= $t 64)
+                      (call $gc.value-valid $types $t
+                        (@list.len (ref $gc-type-ir) $types))))
+                  (then (return (@result.err (struct.new $diagnostic 104 0 0))))
+                  (else (nop)))
+                (if
+                  (> (@list.len (ref $catch-ir) $clauses) (- 262144 $total))
+                  (then (return (@result.err (struct.new $diagnostic 150 0 0))))
+                  (else (nop)))
+                (@for-each $c $clauses
+                  (@let
+                    (($kind (struct.get $catch-ir $kind $c))
+                     ($tag (struct.get $catch-ir $tag $c)))
+                    (block
+                      (if
+                        (i32.eqz
+                          (call $range
+                            (struct.get $catch-ir $start $c)
+                            (struct.get $catch-ir $end $c)))
+                        (then (return (@result.err (struct.new $diagnostic 117 0 0))))
+                        (else (nop)))
+                      (if
+                        (|| (i32.gt_u $kind 3) (&& (>= $kind 2) (!= $tag -1)))
+                        (then (return (@result.err (struct.new $diagnostic 229 0 0))))
+                        (else (nop)))
+                      (if
+                        (&& (< $kind 2) (i32.ge_u $tag (@list.len (ref $tag-ir) $tags)))
+                        (then (return (@result.err (struct.new $diagnostic 230 0 0))))
+                        (else (nop)))
+                      (if
+                        (i32.gt_u (struct.get $catch-ir $target $c) 128)
+                        (then (return (@result.err (struct.new $diagnostic 112 0 0))))
+                        (else (nop))))
+                  ))
+                (@recur $table-scan
+                  (+ $i 1)
+                  (+ $total (@list.len (ref $catch-ir) $clauses))))
+            ))))
+      ;; Share one bounded export name space with ordinary function exports.
+      (@loop $export-scan
+        (bind $i i32 0)
+        (bind $total i32 0)
+        (if
+          (= $i
+            (+
+              (@list.len (ref $export-ir) $function-exports)
+              (@list.len (ref $export-ir) $tag-exports)))
+          (then (nop))
+          (else
+            (@let
+              (($e
+                 (if
+                   (result (ref $export-ir))
+                   (< $i (@list.len (ref $export-ir) $function-exports))
+                   (then (@list.get (ref $export-ir) $function-exports $i))
+                   (else
+                     (@list.get
+                       (ref $export-ir)
+                       $tag-exports
+                       (- $i (@list.len (ref $export-ir) $function-exports))))
+                 ))
+               ($name (struct.get $export-ir $name $e)))
+              (block
+                (if
+                  (i32.gt_u (@bytes.len $name) (- 1048576 $total))
+                  (then (return (@result.err (struct.new $diagnostic 150 0 0))))
+                  (else (nop)))
+                (if
+                  (i32.eqz (@bytes.is-utf8 $name))
+                  (then (return (@result.err (struct.new $diagnostic 108 0 0))))
+                  (else (nop)))
+                (if
+                  (&&
+                    (>= $i (@list.len (ref $export-ir) $function-exports))
+                    (i32.ge_u
+                      (struct.get $export-ir $index $e)
+                      (@list.len (ref $tag-ir) $tags)))
+                  (then (return (@result.err (struct.new $diagnostic 230 0 0))))
+                  (else (nop)))
+                (@for $duplicates
+                  (bind $j i32 0)
+                  (while (< $j $i))
+                  (step (+ $j 1))
+                  (@let $p
+                    (if
+                      (result (ref $export-ir))
+                      (< $j (@list.len (ref $export-ir) $function-exports))
+                      (then (@list.get (ref $export-ir) $function-exports $j))
+                      (else
+                        (@list.get
+                          (ref $export-ir)
+                          $tag-exports
+                          (- $j (@list.len (ref $export-ir) $function-exports))))
+                    )
+                    (if
+                      (call $bytes.equal $name (struct.get $export-ir $name $p))
+                      (then (return (@result.err (struct.new $diagnostic 107 0 0))))
+                      (else (nop))))
+                )
+                (@recur $export-scan (+ $i 1) (+ $total (@bytes.len $name))))
+            ))))
+      (@result.ok 0)))
+
+  (func $function-work
+    (param $tables $list<(ref $try-ir)>)
+    (param $body $list<(ref $instruction-ir)>)
+    (param $remaining i32)
+    (result $result<i32,(ref $diagnostic)>)
+    (@effect allocates)
+    (@loop $scan
+      (bind $i i32 0)
+      (bind $left i32 $remaining)
+      (result $result<i32,(ref $diagnostic)>)
+      (if
+        (result $result<i32,(ref $diagnostic)>)
+        (= $i (@list.len (ref $instruction-ir) $body))
+        (then (@result.ok $left))
+        (else
+          (@let
+            (($n (@list.get (ref $instruction-ir) $body $i))
+             ($imm (struct.get $instruction-ir $immediate $n))
+             ($count
+               (if
+                 (result i32)
+                 (&&
+                   (= (struct.get $instruction-ir $op $n) 31)
+                   (&&
+                     (i64.ge_s $imm (i64.const 0))
+                     (i64.lt_u $imm
+                       (i64.extend_i32_u (@list.len (ref $try-ir) $tables))))
+                 )
+                 (then
+                   (@list.len
+                     (ref $catch-ir)
+                     (struct.get $try-ir $clauses
+                       (@list.get (ref $try-ir) $tables (i32.wrap_i64 $imm))))
+                 )
+                 (else 0))))
+            (if
+              (result $result<i32,(ref $diagnostic)>)
+              (> $count $left)
+              (then (@result.err (struct.new $diagnostic 150 0 0)))
+              (else (@recur $scan (+ $i 1) (- $left $count))))
+          ))))
+  )
+  ;; Reusing one descriptor must not multiply the bounded pool into unbounded
+  ;; validation work. Charge its clauses at every instruction, including dead code.
+  (func $exceptions.work
+    (param $tables $list<(ref $try-ir)>)
+    (param $functions $list<(ref $function-ir)>)
+    (result $result<i32,(ref $diagnostic)>)
+    (@effect allocates)
+    (@loop $scan
+      (bind $i i32 0)
+      (bind $remaining i32 1048576)
+      (result $result<i32,(ref $diagnostic)>)
+      (if
+        (result $result<i32,(ref $diagnostic)>)
+        (= $i (@list.len (ref $function-ir) $functions))
+        (then (@result.ok $remaining))
+        (else
+          (@match
+            (call $function-work $tables (struct.get $function-ir $body (@list.get (ref $function-ir) $functions $i)) $remaining)
+            (@case err ($e) (@result.err $e))
+            (@case ok ($left) (@recur $scan (+ $i 1) $left))))
+      ))))

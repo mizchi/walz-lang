@@ -1,0 +1,86 @@
+(module
+  (@use "walz:core"
+    (type $list)
+    (type $result)
+    (type $list-builder)
+    (func $list-builder.new)
+    (func $list-builder.push)
+    (func $list-builder.finish))
+  (@use "./tree.walz"
+    (type $tree)
+    (type $project-error)
+    (func $tree.at)
+    (func $tree.len)
+    (func $tree.head)
+    (func $tree.form)
+    (func $tree.error)
+    (func $t0)
+    (func $t1)
+    (func $t2)
+    (func $t3))
+  (@export (func $loop.for))
+  ;; One syntax-only expansion is shared by elaboration and final lowering.
+  ;; Each iteration evaluates condition, body, then all step operands in order.
+  (func $loop.for
+    (param $n (ref $tree))
+    (result $result<(ref $tree), (ref $project-error)>)
+    (@effect reads writes allocates)
+    (@let
+      (($parts (call $list-builder.new<(ref $tree)>))
+       ($steps (call $list-builder.new<(ref $tree)>)))
+      (block
+        (result $result<(ref $tree), (ref $project-error)>)
+        (call $list-builder.push<(ref $tree)> $parts (call $tree.at $n 1))
+        (call $list-builder.push<(ref $tree)> $steps (call $tree.at $n 1))
+        (@loop $binds
+          (bind $i i32 2)
+          (result $result<(ref $tree), (ref $project-error)>)
+          (if
+            (result $result<(ref $tree), (ref $project-error)>)
+            (&&
+              (< $i (call $tree.len $n))
+              (call $tree.head (call $tree.at $n $i) "bind"))
+            (then
+              (block
+                (result $result<(ref $tree), (ref $project-error)>)
+                (call $list-builder.push<(ref $tree)> $parts (call $tree.at $n $i))
+                (@recur $binds (+ $i 1))))
+            (else
+              (@let
+                (($while (call $tree.at $n $i))
+                 ($step (call $tree.at $n (+ $i 1)))
+                 ($body (call $tree.at $n (+ $i 2))))
+                (block
+                  (result $result<(ref $tree), (ref $project-error)>)
+                  (if
+                    (||
+                      (i32.eqz (call $tree.head $while "while"))
+                      (||
+                        (!= (call $tree.len $while) 2)
+                        (||
+                          (i32.eqz (call $tree.head $step "step"))
+                          (||
+                            (!= (call $tree.len $n) (+ $i 3))
+                            (!= (call $tree.len $step) (- $i 1))))
+                      ))
+                    (then (return (@result.err (call $tree.error $n 205))))
+                    (else (nop)))
+                  (@for $j
+                    (bind $j i32 1)
+                    (while (< $j (call $tree.len $step)))
+                    (step (+ $j 1))
+                    (call $list-builder.push<(ref $tree)> $steps
+                      (call $tree.at $step $j)))
+                  (call $list-builder.push<(ref $tree)> $parts
+                    (call $t3 $n "if"
+                      (call $tree.at $while 1)
+                      (call $t1 $n "then"
+                        (call $t2 $n "block" $body
+                          (call $tree.form $n "@recur"
+                            (call $list-builder.finish<(ref $tree)> $steps))))
+                      (call $t1 $n "else" (call $t0 $n "nop"))))
+                  (@result.ok
+                    (call $tree.form $n "@loop"
+                      (call $list-builder.finish<(ref $tree)> $parts))))
+              ))))
+      ))))

@@ -1,0 +1,202 @@
+(module
+  ;; Static native exception metadata. Execution/loan state lives in the producer.
+  (@use "walz:core"
+    (type $list)
+    (type $result)
+    (type $list-builder)
+    (func $list-builder.new)
+    (func $list-builder.push)
+    (func $list-builder.finish))
+  (@use "./tree.walz"
+    (type $tree)
+    (type $project-error)
+    (func $tree.at)
+    (func $tree.len)
+    (func $tree.head)
+    (func $tree.is-name)
+    (func $tree.eq)
+    (func $tree.error))
+  (@export
+    (type $resource-frame)
+    (type $resource-catch)
+    (func $resource-flow.tags)
+    (func $resource-flow.tag)
+    (func $resource-flow.first)
+    (func $resource-flow.catches))
+  (type $resource-frame
+    (struct
+      (field $node (ref $tree))
+      (field $id i32)
+      (field $parent (ref null $resource-frame))))
+  (type $resource-catch (struct (field $tag i32) (field $target i32)))
+  (func $resource-flow.first
+    (param $n (ref $tree))
+    (result i32)
+    (@effect pure)
+    (@let $at (+ 1 (call $tree.is-name (call $tree.at $n 1)))
+      (+ $at (call $tree.head (call $tree.at $n $at) "result"))))
+
+  (func $resource-flow.tag
+    (param $root (ref $tree))
+    (param $name (ref $tree))
+    (result i32)
+    (@effect pure)
+    (block
+      (result i32)
+      (@for $i
+        (bind $i i32 1)
+        (while (< $i (call $tree.len $root)))
+        (step (+ $i 1))
+        (@let $d (call $tree.at $root $i)
+          (if
+            (&& (call $tree.head $d "tag") (call $tree.eq $name (call $tree.at $d 1)))
+            (then (return $i))
+            (else (nop))))
+      )
+      -1))
+
+  (func $resource-flow.tags
+    (param $root (ref $tree))
+    (result (ref null $project-error))
+    (@effect reads writes allocates)
+    (block
+      (result (ref null $project-error))
+      (if
+        (> (call $tree.len $root) 1024)
+        (then (return (call $tree.error $root 150)))
+        (else (nop)))
+      (@for $i
+        (bind $i i32 1)
+        (while (< $i (call $tree.len $root)))
+        (step (+ $i 1))
+        (@let $d (call $tree.at $root $i)
+          (if
+            (call $tree.head $d "tag")
+            (then
+              (block
+                (if
+                  (i32.eqz (call $tree.is-name (call $tree.at $d 1)))
+                  (then (return (call $tree.error $d 104)))
+                  (else (nop)))
+                (if
+                  (i32.eqz
+                    (||
+                      (= (call $tree.len $d) 2)
+                      (&&
+                        (= (call $tree.len $d) 3)
+                        (&&
+                          (call $tree.head (call $tree.at $d 2) "param")
+                          (= (call $tree.len (call $tree.at $d 2)) 1))))
+                  )
+                  (then (return (call $tree.error $d 230)))
+                  (else (nop)))
+                (if
+                  (!= (call $resource-flow.tag $root (call $tree.at $d 1)) $i)
+                  (then (return (call $tree.error $d 206)))
+                  (else (nop))))
+            )
+            (else (nop))))
+      )
+      (ref.null $project-error)))
+
+  (func $target
+    (param $frames (ref null $resource-frame))
+    (param $name (ref $tree))
+    (result (ref null $resource-frame))
+    (@effect pure)
+    (@loop $scan
+      (bind $f (ref null $resource-frame) $frames)
+      (result (ref null $resource-frame))
+      (if
+        (result (ref null $resource-frame))
+        (ref.is_null $f)
+        (then (ref.null $resource-frame))
+        (else
+          (@let $p (ref.as_non_null $f)
+            (if
+              (result (ref null $resource-frame))
+              (call $tree.eq $name
+                (call $tree.at (struct.get $resource-frame $node $p) 1))
+              (then $p)
+              (else (@recur $scan (struct.get $resource-frame $parent $p))))
+          ))))
+  )
+
+  (func $resource-flow.catches
+    (param $root (ref $tree))
+    (param $n (ref $tree))
+    (param $frames (ref null $resource-frame))
+    (result $result<$list<(ref $resource-catch)>,(ref $project-error)>)
+    (@effect reads writes allocates)
+    (@let $out (call $list-builder.new<(ref $resource-catch)>)
+      (block
+        (result $result<$list<(ref $resource-catch)>,(ref $project-error)>)
+        (@for $i
+          (bind $i i32 (call $resource-flow.first $n))
+          (while (< $i (call $tree.len $n)))
+          (step (+ $i 1))
+          (@let $c (call $tree.at $n $i)
+            (block
+              (if
+                (||
+                  (call $tree.head $c "catch_ref")
+                  (call $tree.head $c "catch_all_ref"))
+                (then (return (@result.err (call $tree.error $c 230))))
+                (else (nop)))
+              (if
+                (i32.eqz
+                  (|| (call $tree.head $c "catch") (call $tree.head $c "catch_all")))
+                (then
+                  (return
+                    (@result.ok (call $list-builder.finish<(ref $resource-catch)> $out))))
+                (else (nop)))
+              (@let
+                (($specific (call $tree.head $c "catch"))
+                 ($name (call $tree.at $c (+ 1 (call $tree.head $c "catch"))))
+                 ($tag
+                   (if
+                     (result i32)
+                     (call $tree.head $c "catch")
+                     (then (call $resource-flow.tag $root (call $tree.at $c 1)))
+                     (else -1)))
+                 ($target (call $target $frames $name)))
+                (block
+                  (if
+                    (!= (call $tree.len $c) (+ 2 $specific))
+                    (then (return (@result.err (call $tree.error $c 104))))
+                    (else (nop)))
+                  (if
+                    (&& $specific (< $tag 0))
+                    (then (return (@result.err (call $tree.error $c 230))))
+                    (else (nop)))
+                  (if
+                    (|| (i32.eqz (call $tree.is-name $name)) (ref.is_null $target))
+                    (then (return (@result.err (call $tree.error $c 229))))
+                    (else (nop)))
+                  (@let
+                    (($f (ref.as_non_null $target))
+                     ($to (struct.get $resource-frame $node (ref.as_non_null $target))))
+                    (block
+                      (if
+                        (>
+                          (call $resource-flow.first $to)
+                          (+ 1 (call $tree.is-name (call $tree.at $to 1))))
+                        (then
+                          (if
+                            (!=
+                              (call $tree.len
+                                (call $tree.at $to
+                                  (+ 1 (call $tree.is-name (call $tree.at $to 1))))
+                              )
+                              1)
+                            (then (return (@result.err (call $tree.error $c 229))))
+                            (else (nop))))
+                        (else (nop)))
+                      (call $list-builder.push<(ref $resource-catch)> $out
+                        (struct.new $resource-catch
+                          $tag
+                          (struct.get $resource-frame $id $f))))
+                  ))))
+          ))
+        (@result.ok (call $list-builder.finish<(ref $resource-catch)> $out))))
+  ))

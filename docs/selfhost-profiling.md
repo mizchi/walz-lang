@@ -65,7 +65,8 @@ layouts. The existing alias/instance caches remain in use.
 | `maxDepth` | Maximum attempted shared type/expression traversal depth, with zero at the outer entry. It is not native stack, parser or lowering depth. |
 | `renderedBytes` | In v2, bytes written during folded-source rendering, including a failed partial rendering. |
 | `syntaxNodes`, `syntaxStorage` | In v3, directly emitted syntax nodes and logical storage (decoded values plus four bytes per child index), including partial construction on failure. These are not GC heap measurements. |
-| `syntaxVisits`, `syntaxAtomHits` | In v4, logical tree visits and same-origin short-atom hits for the main arena. Hits still consume the visit budget. On complete conversion, nodes plus hits equal visits. |
+| `syntaxVisits`, `syntaxAtomHits` | Since v4, logical tree visits and same-origin short-atom hits for the main arena. Hits still consume the visit budget. |
+| `syntaxFormHits` | Since v5, hits for bounded flat forms with identical parent/child source identities. Every child is still visited. On complete conversion, nodes plus both hit counts equal visits. |
 
 Counters and caches belong to a single compilation request. Ordinary entry
 points pass no profiling state and allocate no counter arrays. Profiling returns

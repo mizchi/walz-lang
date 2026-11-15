@@ -15,12 +15,29 @@
 - [x] instance形式の `@connect` からresource interfaceとown/borrowを推論する。型alias・所有関数の単相化・canonical drop・例外時のスコープ解放を保ち、Node/Chromiumで同一性・close回数・バッファ・ホストオブジェクトの到達性を確認する。明示的なnative WIT backendも引き続き利用可能。
 - [x] ソースComponentコンストラクターの明示的な型引数を追加。閉じた値型の正規化、既存の制約・検査、定義の共有、独立したinstance、具体的なWITを保ち、Node/Chromiumで値・endpointのmove・失敗・バッファ解放を検査する。
 - [x] 明示した接続から読み取る `@component.type` を追加。ABIのscalar型、名前付き型のport、共有payload制限、resourceの所有権を保ち、静的モジュール・コンストラクターとのフェーズ境界・nativeホスト戻り値の解放とreject・Node/Chromiumを検査する。
+- [x] WIT resourceのborrow寿命を、サスペンド・開始待ち・取消し確認の遅延を含めて検査。不正なreturn/cancel/dropを拒否し、native／推論adapterでborrowのJS参照表と保存した例外のスタックによる保持を解消する。[検査手順](docs/wit-borrows.md)を追加。
 - [x] 可視で閉じたnominal型の内部配置と、先行する接続先への段階的な型照会を追加。opaqueの境界、phantom型の同一性、ABI注釈、独立したinstance、resourceの同一性を保つexport ascriptionを検証し、WIT再検証・Node・Chromiumで確認する。
 - [ ] 転送中のコピーを先に解放せず、対応ホストのnative破棄・キャンセルAPIを定める。
 
 契約と現行の制限は[Component構成](docs/component-composition.md)を参照。
 
 ## セルフホスト用コンパイラの部品
+
+- [x] 所有権の最初の対応: 共有・非unit payloadのbox、明示move/close/own match、関数の引数・戻り値、分岐の合流。マーカーを消す前に独立したv1契約検査器を通し、Lean・Rust・両ABI・セルフビルドstageと照合。[対応範囲](docs/selfhost-ownership.md)を参照。
+- [x] 構造化loop/recurをv1所有権契約へ接続。型付き同時更新・入れ子の文脈・通常終了時の消費を検査し、for/for-eachは条件・本体・継続の検査より前に展開する。
+- [x] Core関数importの基盤: 署名・名前・インデックス空間・WATの両表記・静的ライブラリ選択・未知effect・独立IR検証・バイナリsection。所有値とホストの境界は拒否を維持。[規約](docs/selfhost-imports.md)を参照。
+- [x] native例外の基盤: tag、throw/throw_ref、try_tableのcatchと例外参照、独立IR検査とバイナリ出力。effectは保守的に検査し、所有値を伴う例外経路は拒否を維持。[規約](docs/selfhost-exceptions.md)を参照。
+- [x] v2所有権グラフとnative例外・制御フローの抽出: 合流・backedge・catch・送出する呼び出し・未確定の所有引数を検査し、既存Lean契約と照合。所有集合・型判定も共有化。[規約](docs/selfhost-ownership-control.md)を参照。
+- [x] native数値ラベルと型に基づく非null rethrow。構造化ループのフレーム数と、明示的trapの呼び出し要約を検査する。
+- [x] 独立したresource貸出トレース検査器。own/move/drop、共有borrow・再borrow、型同一性、サスペンド、return、遅延する取消し完了を検査。710トレースを実行可能Leanモデル・Canonical ABI・両ABI・Chromium・セルフコンパイルと照合。[規約と制限](docs/selfhost-resource-loans.md)。
+- [x] 有界な通常経路のresourceソース契約抽出をcheck-only APIへ接続。型付きWITポリシー・destructor照合、using/move/close、再borrowする直接呼び出し、サスペンド、両分岐を検査。型・effect・元の診断位置、Lean・Rust共通例・両ABI・セルフコンパイルを照合。[ソース契約](docs/selfhost-resource-source.md)。
+- [x] 定義した関数のowned戻り値を、出力する所有者集合の厳密な契約で検査。静的resourceモジュールの選択・alias・再export・private境界・destructor依存・元ファイルの診断位置も保持。Lean・Rust・両ABI・Chromium・セルフビルドbridgeで照合する。
+- [x] 明示的なresource例外経路: unit tag・名前付きnative catch・borrowする呼び出しの例外終了と解決・usingのスコープ解放・未確定の所有引数・制御式の型を検査。Lean・native制御の比較例・両ABI・Chromium・セルフビルドと照合。
+- [x] 明示的な非trapホスト契約。borrowの返却・呼び出しの解決を検査してから展開し、Core例外とComponent取消しを分け、実行中のソーススコープを巻き戻す。通常returnとの競合、モジュールaliasも保ち、Lean・Canonical ABIの実行例・両ABI・Chromium・セルフビルドと照合。[契約と制限](docs/selfhost-resource-hosts.md)。
+- [x] 明示的なホスト型ポリシーを受け取る同期Core resourceコンパイラ。ハンドルへの変換前に例外経路を検査し、using解放とcatch分岐を生成、Core IRを検証して実ホストで実行する。両ABI・Chromium・セルフビルドで照合し、asyncとown/borrowの生exportは拒否。[実装と制限](docs/selfhost-resource-codegen.md)。
+- [ ] 次: 検査したホスト契約を実行するWIT/resource ABI adapter、開始前の取消し、post-return／canonicalバッファの寿命、WITのResultやendpoint型へ進む。未モデル化のtrapは回復対象にしない。
+- [ ] resourceの静的検査を経路列挙から分離し、到達不能な継続・必ず例外終了する初期値や条件・最後以外の送出する引数・payload付きtag・例外参照へ対応する。
+- [ ] その後: 非同期・task取消し、WIT/Component出力とresource adapterをセルフ版へ移す。
 
 - [x] 具体化したレイアウト・フィールド型を再利用し、GC型の推移閉包を疎グラフと反復SCCへ置き換え。再帰グループ・親型・資源上限の制約を保つ。
 - [x] コンパイルとマクロクエリ検査から中間テキスト化を除き、独立した構文検査と元のソース範囲を保つ。

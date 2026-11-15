@@ -32,12 +32,22 @@ use nullable physical local storage with checked lexical initialization.
 
 Reference matching follows declared indices and parent chains; full recursive
 type equivalence remains future work, so some valid Wasm is rejected. Floats,
-SIMD, imports, function/external references and full effect/ownership/proof
-checking remain unsupported. The separate [frontend](../../docs/selfhost-frontend.md)
+SIMD, function/external references and full effect/ownership/proof checking
+remain unsupported. Core function imports and native exception metadata,
+operands and catch destinations are independently validated; bounded box
+ownership is checked before marker erasure. The separate [frontend](../../docs/selfhost-frontend.md)
 adds static modules, fixed forms, minimal core, bounded type/function generics and hygienic macros with independently
 validated type queries
 before independent validation. Declared locals must be
 defaultable; non-null locals await initialization analysis.
+
+- `resource-loans.walz` checks bounded resource traces, including nominal
+  own/borrow, reborrows and delayed cancellation resolution. The
+  [source extractor](../../docs/selfhost-resource-source.md) and optional
+  [Core resource compiler](../../docs/selfhost-resource-codegen.md) use it before
+  synchronous handle erasure. Async protocol checking does not execute
+  cancellation; generated WIT/Component adapters remain pending. See
+  [the trace contract](../../docs/selfhost-resource-loans.md).
 
 ```sh
 just build-selfhost

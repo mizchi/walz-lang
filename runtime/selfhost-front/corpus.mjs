@@ -1,5 +1,7 @@
-// Bootstrap frontend v10 correctness corpus; historical scalar captures are immutable.
+// Bootstrap frontend v12 correctness corpus; historical scalar captures are immutable.
+import {ownershipPrograms,ownershipInvalid,ownershipProjects} from "./ownership.mjs";
 export const programs = [
+  ...ownershipPrograms,
   [
     "reads-bound",
     '(module (type $M (struct (field (mut i32)))) (func $read (param $m (ref $M)) (result i32) (@effect reads) (struct.get $M 0 $m)) (func (export "f") (result i32) (@effect reads allocates) (call $read (struct.new $M 42))))',
@@ -199,6 +201,7 @@ export const programs = [
   ],
 ];
 export const invalid = [
+  ...ownershipInvalid,
   [
     "specialization-growth",
     "(module (type $Box (@type.params $T) (struct (field $T))) (func $grow (@type.params $T) (result i32) (call $grow<(ref $Box<$T>)>)) (func (result i32) (call $grow<i32>)))",
@@ -314,6 +317,7 @@ export const invalid = [
   ],
 ];
 export const projects = [
+  ...ownershipProjects,
   [
     "relative",
     [

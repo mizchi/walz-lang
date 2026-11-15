@@ -1,0 +1,182 @@
+(module
+  (@use "walz:core"
+    (type $bytes)
+    (type $string)
+    (type $option)
+    (type $list)
+    (type $result)
+    (type $bytes-builder)
+    (type $list-builder)
+    (func $bytes-builder.new)
+    (func $bytes-builder.byte)
+    (func $bytes-builder.finish)
+    (func $list-builder.new)
+    (func $list-builder.push)
+    (func $list-builder.finish))
+  (@use "../../walz/frontend/tree.walz" (type $project-error) (type $source-file))
+  (@use "../../walz/frontend/resource-policy.walz" (type $resource-binding))
+  (@use "../../walz/codegen/resource-compiler.walz"
+    (func $compiler.compile-resource-project))
+  (@type.alias $Output $result<$bytes,(ref $project-error)>)
+  (func $buffer-new
+    (export "buffer-new")
+    (param $n i32)
+    (result (ref $bytes-builder))
+    (@effect allocates)
+    (call $bytes-builder.new $n))
+
+  (func $buffer-push
+    (export "buffer-push")
+    (param $b (ref $bytes-builder))
+    (param $n i32)
+    (@effect reads writes allocates)
+    (call $bytes-builder.byte $b $n))
+
+  (func $buffer-finish
+    (export "buffer-finish")
+    (param $b (ref $bytes-builder))
+    (result $bytes)
+    (@effect reads allocates)
+    (call $bytes-builder.finish $b))
+
+  (func $bytes-len
+    (export "bytes-len")
+    (param $b $bytes)
+    (result i32)
+    (@effect pure)
+    (@bytes.len $b))
+
+  (func $bytes-at
+    (export "bytes-at")
+    (param $b $bytes)
+    (param $i i32)
+    (result i32)
+    (@effect pure)
+    (@bytes.get $b $i))
+
+  (func $modes-new
+    (export "modes-new")
+    (result (ref $list-builder<i32>))
+    (@effect allocates)
+    (call $list-builder.new<i32>))
+
+  (func $modes-push
+    (export "modes-push")
+    (param $b (ref $list-builder<i32>))
+    (param $v i32)
+    (@effect reads writes allocates)
+    (call $list-builder.push<i32> $b $v))
+
+  (func $policies-new
+    (export "policies-new")
+    (result (ref $list-builder<(ref $resource-binding)>))
+    (@effect allocates)
+    (call $list-builder.new<(ref $resource-binding)>))
+
+  (func $policies-push
+    (export "policies-push")
+    (param $b (ref $list-builder<(ref $resource-binding)>))
+    (param $module $bytes)
+    (param $name $bytes)
+    (param $identity $bytes)
+    (param $op i32)
+    (param $modes (ref $list-builder<i32>))
+    (param $result i32)
+    (param $suspends i32)
+    (@effect reads writes allocates)
+    (call $list-builder.push<(ref $resource-binding)> $b
+      (struct.new $resource-binding
+        $module
+        $name
+        $identity
+        $op
+        (call $list-builder.finish<i32> $modes)
+        $result
+        $suspends)))
+
+  (func $files-new
+    (export "files-new")
+    (result (ref $list-builder<(ref $source-file)>))
+    (@effect allocates)
+    (call $list-builder.new<(ref $source-file)>))
+
+  (func $files-push
+    (export "files-push")
+    (param $b (ref $list-builder<(ref $source-file)>))
+    (param $path $bytes)
+    (param $source $bytes)
+    (result i32)
+    (@effect reads writes allocates)
+    (block
+      (result i32)
+      (@match (@string.from-bytes $path)
+        (@case none () (return 0))
+        (@case some ($name)
+          (call $list-builder.push<(ref $source-file)> $b
+            (struct.new $source-file $name $source))))
+      1))
+
+  (func $ok
+    (export "output-ok")
+    (param $o $Output)
+    (result i32)
+    (@effect pure)
+    (@match $o
+      (@case ok ($r) 1)
+      (@case err ($e) 0)))
+
+  (func $error-file
+    (export "error-file")
+    (param $o $Output)
+    (result i32)
+    (@effect pure)
+    (@match $o
+      (@case ok ($r) -1)
+      (@case err ($e) (struct.get $project-error $file $e))))
+
+  (func $error-code
+    (export "error-code")
+    (param $o $Output)
+    (result i32)
+    (@effect pure)
+    (@match $o
+      (@case ok ($r) -1)
+      (@case err ($e) (struct.get $project-error $code $e))))
+
+  (func $error-start
+    (export "error-start")
+    (param $o $Output)
+    (result i32)
+    (@effect pure)
+    (@match $o
+      (@case ok ($r) -1)
+      (@case err ($e) (struct.get $project-error $start $e))))
+
+  (func $error-end
+    (export "error-end")
+    (param $o $Output)
+    (result i32)
+    (@effect pure)
+    (@match $o
+      (@case ok ($r) -1)
+      (@case err ($e) (struct.get $project-error $end $e))))
+
+  (func $compile-project
+    (export "compile-resource-project")
+    (param $files (ref $list-builder<(ref $source-file)>))
+    (param $policies (ref $list-builder<(ref $resource-binding)>))
+    (result $Output)
+    (@effect reads writes allocates)
+    (call $compiler.compile-resource-project
+      (call $list-builder.finish<(ref $source-file)> $files)
+      (call $list-builder.finish<(ref $resource-binding)> $policies)))
+
+  (func $output-bytes
+    (export "output-bytes")
+    (param $o $Output)
+    (result $bytes)
+    (@effect pure)
+    (@match $o
+      (@case ok ($b) $b)
+      (@case err ($e) (unreachable))))
+)

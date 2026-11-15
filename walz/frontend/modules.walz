@@ -40,14 +40,17 @@
     (func $t6))
   (@use "../parser/number.walz" (func $number.i32))
   (@use "./tree.walz" (func $work.snapshot))
+  (@use "./imports.walz" (func $imports.prepare))
   (@use "./normalize.walz" (func $normalize.run))
   (@use "./source-contracts.walz" (func $source.prepare))
+  (@use "./resource-syntax.walz" (func $resource-syntax.prepare))
   (@use "./core-source.walz" (func $core.source))
   (@use "./path.walz" (func $path.normalize) (func $path.resolve))
   (@use "./tree.walz" (func $tree.occurs) (func $tree.is-name))
   (@export
     (opaque $linked)
     (func $modules.link)
+    (func $modules.link-resource)
     (func $linked.tree)
     (func $modules.imports)
     (func $linked.core)
@@ -318,11 +321,47 @@
                             (result $string)
                             (call $tree.head $n "type")
                             (then "type")
-                            (else "@type.alias"))))
+                            (else
+                              (if
+                                (result $string)
+                                (call $tree.head $n "tag")
+                                (then "tag")
+                                (else "@type.alias"))))
+                        ))
                       (call $list-builder.finish< (ref $tree) > $b))
                     $type))))
           )
           (else (nop))))
+      (if
+        (|| (call $tree.head $n "@resource") (call $tree.head $n "@borrow"))
+        (then
+          (block
+            (if
+              (&& (call $tree.head $n "@resource") (= (call $tree.len $n) 3))
+              (then
+                (return
+                  (call $tree.form $n "@resource"
+                    (@list.new
+                      (ref $tree)
+                      (call $tree.at $n 1)
+                      (call $resolve $s $m 1 (call $tree.at $n 2))))
+                ))
+              (else (nop)))
+            (if
+              (= (call $tree.len $n) 2)
+              (then
+                (return
+                  (call $tree.form $n
+                    (if
+                      (result $string)
+                      (call $tree.head $n "@borrow")
+                      (then "@borrow")
+                      (else "@resource"))
+                    (@list.new (ref $tree) (call $resolve $s $m 0 (call $tree.at $n 1))))
+                ))
+              (else (nop)))
+            (return $n)))
+        (else (nop)))
       (if
         (call $tree.head $n "@inst")
         (then (return (call $resolve $s $m 0 $n)))
@@ -505,8 +544,17 @@
                         (else
                           (if
                             (result (ref $tree))
-                            (&& (= $i 1) (call $tree.is $head "call"))
-                            (then (call $resolve $s $m 1 $x))
+                            (&&
+                              (= $i 1)
+                              (||
+                                (call $tree.is $head "tag")
+                                (||
+                                  (call $tree.is $head "throw")
+                                  (||
+                                    (call $tree.is $head "catch")
+                                    (call $tree.is $head "catch_ref"))))
+                            )
+                            (then (call $resolve $s $m 3 $x))
                             (else (call $rename $s $m $x $is-type))))
                       ))))
               )
@@ -537,7 +585,10 @@
           (call $tree.head $n "@macro")
           (||
             (call $tree.head $n "func")
-            (|| (call $tree.head $n "type") (call $tree.head $n "@type.alias"))))
+            (||
+              (call $tree.head $n "tag")
+              (|| (call $tree.head $n "type") (call $tree.head $n "@type.alias"))))
+        )
         (then
           (@let
             (($kind (call $symbol-kind $n))
@@ -631,9 +682,14 @@
                     (if
                       (&&
                         (call $tree.head $item "opaque")
-                        (call $tree.head
-                          (struct.get $Symbol $decl (ref.as_non_null $d))
-                          "@type.alias"))
+                        (||
+                          (call $tree.head
+                            (struct.get $Symbol $decl (ref.as_non_null $d))
+                            "@type.alias")
+                          (!=
+                            (struct.get $tree $file
+                              (struct.get $Symbol $decl (ref.as_non_null $d)))
+                            (struct.get $tree $file $n))))
                       (then (call $fail $s $item 201))
                       (else (nop)))
                     (struct.set $Symbol $public (ref.as_non_null $d) 1)
@@ -742,8 +798,9 @@
         )
         (struct.set $Mod $status $mod 2))))
 
-  (func $modules.link
+  (func $link
     (param $files $list< (ref $source-file) >)
+    (param $resources i32)
     (result $result< (ref $linked) , (ref $project-error) >)
     (@effect reads writes allocates)
     (block
@@ -769,7 +826,7 @@
               (@match (call $read (struct.get $source-file $source $f) $i)
                 (@case err ($e) (return (@result.err $e)))
                 (@case ok ($raw)
-                  (@match (call $source.prepare $raw (= $i 0))
+                  (@match (call $prepare-root $raw (= $i 0) $resources)
                     (@case err ($e) (return (@result.err $e)))
                     (@case ok ($n)
                       (if
@@ -879,6 +936,34 @@
               ))))
       )))
 
+  (func $prepare-root
+    (param $raw (ref $tree))
+    (param $entry i32)
+    (param $resources i32)
+    (result $result<(ref $tree),(ref $project-error)>)
+    (@effect reads writes allocates)
+    (@match (call $source.prepare $raw $entry)
+      (@case err ($e) (@result.err $e))
+      (@case ok ($root)
+        (if
+          (result $result<(ref $tree),(ref $project-error)>)
+          $resources
+          (then (call $resource-syntax.prepare $root))
+          (else (@result.ok $root))))
+    ))
+
+  (func $modules.link
+    (param $files $list<(ref $source-file)>)
+    (result $result<(ref $linked),(ref $project-error)>)
+    (@effect reads writes allocates)
+    (call $link $files 0))
+
+  (func $modules.link-resource
+    (param $files $list<(ref $source-file)>)
+    (result $result<(ref $linked),(ref $project-error)>)
+    (@effect reads writes allocates)
+    (call $link $files 1))
+
   (func $modules.imports
     (param $source $bytes)
     (result $result<$list< (ref $source-file) >, (ref $project-error) >)
@@ -921,8 +1006,11 @@
     (@effect reads writes allocates)
     (@match (call $tree.read $bytes $id)
       (@case err ($e) (@result.err $e))
-      (@case ok ($n) (call $normalize.run (call $unlabel $n))))
-  )
+      (@case ok ($n)
+        (@match (call $normalize.run (call $unlabel $n))
+          (@case err ($e) (@result.err $e))
+          (@case ok ($normalized) (call $imports.prepare $normalized))))
+    ))
 
   (func $linked.core
     (param $linked (ref $linked))
@@ -1072,7 +1160,13 @@
       (result i32)
       (|| (call $tree.head $n "macro") (call $tree.head $n "@macro"))
       (then 2)
-      (else (call $tree.head $n "func"))))
+      (else
+        (if
+          (result i32)
+          (call $tree.head $n "tag")
+          (then 3)
+          (else (call $tree.head $n "func"))))
+    ))
 
   (func $rename-macro-definition
     (param $s (ref $Loader))

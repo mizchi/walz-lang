@@ -14,6 +14,9 @@ The pinned jco transpiler in JSPI mode runs the generated Component without the 
 
 ## Resource ownership
 
+The [borrow lifetime suite](wit-borrows.md) checks non-escape, suspension,
+confirmed cancellation, borrowed-host capture retirement and saved errors.
+
 Imported WIT resources keep their nominal Canonical ABI identity, including aliases reexported by another interface. Generated source types are `@resource $R` for an owned handle and `@borrow $R` for a borrowed parameter. An owner is consumed with `@move`, `@resource.close`, or a transfer through a typed boundary. A borrow cannot escape as an owner or be closed. This does not introduce general reference lifetimes.
 
 Native factories and functions must use typed own/borrow signatures. Numeric factory bindings are rejected: regenerate them with `walz wit-bindgen`. The generator derives a `[resource-drop]name` operation from the granted resource authority; the adapter connects it to `canon resource.drop` rather than requiring a host function of that name. Host destructors run when ownership is explicitly closed. Transferring an owner removes the guest's cleanup registration, so it cannot close the same handle twice.

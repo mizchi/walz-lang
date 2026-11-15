@@ -1,0 +1,175 @@
+(module
+  (@use "walz:core"
+    (type $list)
+    (type $result)
+    (type $list-builder)
+    (func $list-builder.new)
+    (func $list-builder.push)
+    (func $list-builder.finish))
+  (@use "./tree.walz"
+    (type $tree)
+    (type $source-file)
+    (type $project-error)
+    (func $tree.at)
+    (func $tree.len)
+    (func $tree.head)
+    (func $tree.eq)
+    (func $tree.copy)
+    (func $tree.error))
+  (@use "./modules.walz" (func $modules.link-resource) (func $linked.tree))
+  (@use "./resource-source.walz"
+    (type $resource-binding)
+    (type $resource-source-checked)
+    (type $resource-host-contract)
+    (func $resource-source.check-tree-hosts))
+  (@export
+    (func $resource-project.check)
+    (func $resource-project.check-hosts)
+    (func $resource-project.tree))
+  ;; Fresh linker names cannot collide with lexical bindings. Scan only atoms,
+  ;; never strings, when following declaration dependencies.
+  (type $Declaration (struct (field $tree (ref $tree)) (field $live (mut i32))))
+  (type $Work
+    (struct
+      (field $left (mut i32))
+      (field $changed (mut i32))
+      (field $error (mut (ref null $project-error))))
+  )
+  (func $contains
+    (param $n (ref $tree))
+    (param $name (ref $tree))
+    (param $w (ref $Work))
+    (result i32)
+    (@effect reads writes allocates)
+    (block
+      (result i32)
+      (if
+        (<= (struct.get $Work $left $w) 0)
+        (then
+          (block
+            (if
+              (ref.is_null (struct.get $Work $error $w))
+              (then (struct.set $Work $error $w (call $tree.error $n 150)))
+              (else (nop)))
+            (return 0)))
+        (else (nop)))
+      (struct.set $Work $left $w (- (struct.get $Work $left $w) 1))
+      (if
+        (&& (= (struct.get $tree $kind $n) 0) (call $tree.eq $n $name))
+        (then (return 1))
+        (else (nop)))
+      (@for-each $x (struct.get $tree $items $n)
+        (if (call $contains $x $name $w) (then (return 1)) (else (nop))))
+      0))
+
+  (func $declaration
+    (param $n (ref $tree))
+    (result i32)
+    (@effect pure)
+    (||
+      (call $tree.head $n "func")
+      (||
+        (call $tree.head $n "tag")
+        (|| (call $tree.head $n "type") (call $tree.head $n "@type.alias"))))
+  )
+
+  (func $select
+    (param $root (ref $tree))
+    (result $result<(ref $tree),(ref $project-error)>)
+    (@effect reads writes allocates)
+    (@let
+      (($b (call $list-builder.new<(ref $Declaration)>))
+       ($out (call $list-builder.new<(ref $tree)>))
+       ($w (struct.new $Work 1048576 0 (ref.null $project-error))))
+      (block
+        (result $result<(ref $tree),(ref $project-error)>)
+        (if
+          (> (call $tree.len $root) 1024)
+          (then (return (@result.err (call $tree.error $root 150))))
+          (else (nop)))
+        (@for-each $d (struct.get $tree $items $root)
+          (call $list-builder.push<(ref $Declaration)> $b
+            (struct.new $Declaration
+              $d
+              (|| (= (struct.get $tree $file $d) 0) (i32.eqz (call $declaration $d))))
+          ))
+        (@let $ds (call $list-builder.finish<(ref $Declaration)> $b)
+          (block
+            (result $result<(ref $tree),(ref $project-error)>)
+            (@loop $closure
+              (block
+                (struct.set $Work $changed $w 0)
+                (@for-each $candidate $ds
+                  (if
+                    (i32.eqz (struct.get $Declaration $live $candidate))
+                    (then
+                      (@let $n (struct.get $Declaration $tree $candidate)
+                        (@for-each $from $ds
+                          (if
+                            (&&
+                              (struct.get $Declaration $live $from)
+                              (call $contains
+                                (struct.get $Declaration $tree $from)
+                                (call $tree.at $n 1)
+                                $w))
+                            (then
+                              (block
+                                (struct.set $Declaration $live $candidate 1)
+                                (struct.set $Work $changed $w 1)))
+                            (else (nop))))
+                      ))
+                    (else (nop))))
+                (if
+                  (&&
+                    (struct.get $Work $changed $w)
+                    (ref.is_null (struct.get $Work $error $w)))
+                  (then (@recur $closure))
+                  (else (nop))))
+            )
+            (@for-each $d $ds
+              (if
+                (struct.get $Declaration $live $d)
+                (then
+                  (call $list-builder.push<(ref $tree)> $out
+                    (struct.get $Declaration $tree $d)))
+                (else (nop))))
+            (if
+              (result $result<(ref $tree),(ref $project-error)>)
+              (ref.is_null (struct.get $Work $error $w))
+              (then
+                (@result.ok
+                  (call $tree.copy $root
+                    (struct.get $tree $kind $root)
+                    (struct.get $tree $value $root)
+                    (call $list-builder.finish<(ref $tree)> $out))))
+              (else (@result.err (ref.as_non_null (struct.get $Work $error $w))))
+            ))))
+    ))
+
+  (func $resource-project.check
+    (param $files $list<(ref $source-file)>)
+    (param $policies $list<(ref $resource-binding)>)
+    (result $result<(ref $resource-source-checked),(ref $project-error)>)
+    (@effect reads writes allocates)
+    (call $resource-project.check-hosts $files $policies
+      (@list.new (ref $resource-host-contract))))
+
+  (func $resource-project.check-hosts
+    (param $files $list<(ref $source-file)>)
+    (param $policies $list<(ref $resource-binding)>)
+    (param $contracts $list<(ref $resource-host-contract)>)
+    (result $result<(ref $resource-source-checked),(ref $project-error)>)
+    (@effect reads writes allocates)
+    (@match (call $resource-project.tree $files)
+      (@case err ($e) (@result.err $e))
+      (@case ok ($root)
+        (call $resource-source.check-tree-hosts $root $policies $contracts))))
+
+  (func $resource-project.tree
+    (param $files $list<(ref $source-file)>)
+    (result $result<(ref $tree),(ref $project-error)>)
+    (@effect reads writes allocates)
+    (@match (call $modules.link-resource $files)
+      (@case err ($e) (@result.err $e))
+      (@case ok ($linked) (call $select (call $linked.tree $linked))))
+  ))

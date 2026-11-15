@@ -1,0 +1,637 @@
+(module
+  ;; Resource authority comes from the caller-supplied WIT binding descriptors.
+  ;; Local names are resolved only after signature and destructor validation.
+  (@use "walz:core"
+    (type $bytes)
+    (type $string)
+    (type $list)
+    (type $result)
+    (type $list-builder)
+    (func $list-builder.new)
+    (func $list-builder.push)
+    (func $list-builder.finish))
+  (@use "../core/bytes.walz" (func $bytes.equal))
+  (@use "./tree.walz"
+    (type $tree)
+    (type $project-error)
+    (func $tree.at)
+    (func $tree.len)
+    (func $tree.is)
+    (func $tree.head)
+    (func $tree.eq)
+    (func $tree.is-name)
+    (func $tree.error))
+  (@use "./imports.walz" (func $imports.field))
+  (@export
+    (type $resource-binding)
+    (type $resource-value-type)
+    (type $resource-function)
+    (func $resource-type.parse)
+    (func $resource-type.same)
+    (func $resource-type.key)
+    (func $resource-policy.functions)
+    (func $resource-policy.shapes)
+    (func $resource-policy.valid)
+    (func $resource-function.find))
+  (type $resource-binding
+    (struct
+      (field $module $bytes)
+      (field $name $bytes)
+      (field $identity $bytes)
+      (field $operation i32)
+      (field $params $list<i32>)
+      (field $result i32)
+      (field $suspends i32)))
+  (@abi.type $resource-binding
+    (record "module" "name" "identity" "operation" "params" "result" "suspends"))
+  (type $resource-value-type (struct (field $mode i32) (field $identity i32)))
+  (type $resource-function
+    (struct
+      (field $decl (ref $tree))
+      (field $params $list< (ref $resource-value-type) >)
+      (field $result (ref $resource-value-type))
+      (field $policy (ref null $resource-binding))))
+  (func $resource-type.same
+    (param $a (ref $resource-value-type))
+    (param $b (ref $resource-value-type))
+    (result i32)
+    (@effect pure)
+    (&&
+      (=
+        (struct.get $resource-value-type $mode $a)
+        (struct.get $resource-value-type $mode $b))
+      (=
+        (struct.get $resource-value-type $identity $a)
+        (struct.get $resource-value-type $identity $b))))
+
+  (func $resource-type.key
+    (param $root (ref $tree))
+    (param $ty (ref $resource-value-type))
+    (result $bytes)
+    (@effect pure)
+    (struct.get $tree $value
+      (call $tree.at
+        (call $tree.at
+          (call $tree.at $root (struct.get $resource-value-type $identity $ty))
+          2)
+        1)))
+
+  (func $resource-type.parse
+    (param $root (ref $tree))
+    (param $n (ref $tree))
+    (param $depth i32)
+    (result (ref $resource-value-type))
+    (@effect allocates)
+    (block
+      (result (ref $resource-value-type))
+      (if
+        (> $depth 16)
+        (then (return (struct.new $resource-value-type -1 -1)))
+        (else (nop)))
+      (if
+        (call $tree.is $n "i32")
+        (then (return (struct.new $resource-value-type 1 -1)))
+        (else (nop)))
+      (if
+        (call $tree.is $n "i64")
+        (then (return (struct.new $resource-value-type 2 -1)))
+        (else (nop)))
+      (if
+        (call $tree.is-name $n)
+        (then
+          (@for-each $d (struct.get $tree $items $root)
+            (if
+              (&&
+                (call $tree.head $d "@type.alias")
+                (call $tree.eq $n (call $tree.at $d 1)))
+              (then
+                (return
+                  (call $resource-type.parse $root (call $tree.at $d 2) (+ $depth 1))))
+              (else (nop))))
+        )
+        (else (nop)))
+      (@let $mode
+        (if (result i32) (call $tree.head $n "@resource") (then 3) (else (if (result i32) (|| (call $tree.head $n "@borrow") (&& (call $tree.head $n "@inst") (call $tree.is (call $tree.at $n 1) "$borrow"))) (then 4) (else -1))))
+        (block
+          (result (ref $resource-value-type))
+          (if
+            (&&
+              (> $mode 0)
+              (=
+                (call $tree.len $n)
+                (if (result i32) (call $tree.head $n "@inst") (then 3) (else 2))))
+            (then
+              (@for $i
+                (bind $i i32 1)
+                (while (< $i (call $tree.len $root)))
+                (step (+ $i 1))
+                (@let $d (call $tree.at $root $i)
+                  (if
+                    (&&
+                      (call $tree.head $d "type")
+                      (&&
+                        (call $tree.head (call $tree.at $d 2) "@resource")
+                        (call $tree.eq
+                          (call $tree.at $d 1)
+                          (call $tree.at $n (- (call $tree.len $n) 1))))
+                    )
+                    (then (return (struct.new $resource-value-type $mode $i)))
+                    (else (nop))))
+              ))
+            (else (nop)))
+          (struct.new $resource-value-type -1 -1))))
+  )
+
+  (func $resource-function.find
+    (param $fs $list< (ref $resource-function) >)
+    (param $name (ref $tree))
+    (result (ref null $resource-function))
+    (@effect pure)
+    (block
+      (result (ref null $resource-function))
+      (@for-each $f $fs
+        (if
+          (call $tree.eq $name
+            (call $tree.at (struct.get $resource-function $decl $f) 1))
+          (then (return $f))
+          (else (nop))))
+      (ref.null $resource-function)))
+
+  (func $lookup
+    (param $ps $list< (ref $resource-binding) >)
+    (param $import (ref $tree))
+    (result (ref null $resource-binding))
+    (@effect pure)
+    (block
+      (result (ref null $resource-binding))
+      (@for-each $p $ps
+        (if
+          (&&
+            (call $bytes.equal
+              (struct.get $resource-binding $module $p)
+              (struct.get $tree $value (call $tree.at $import 1)))
+            (call $bytes.equal
+              (struct.get $resource-binding $name $p)
+              (struct.get $tree $value (call $tree.at $import 2))))
+          (then (return $p))
+          (else (nop))))
+      (ref.null $resource-binding)))
+
+  (func $resource-policy.valid
+    (param $p (ref $resource-binding))
+    (result i32)
+    (@effect pure)
+    (@let
+      (($op (struct.get $resource-binding $operation $p))
+       ($ps (struct.get $resource-binding $params $p))
+       ($r (struct.get $resource-binding $result $p)))
+      (block
+        (result i32)
+        (if
+          (||
+            (||
+              (= (@bytes.len (struct.get $resource-binding $module $p)) 0)
+              (= (@bytes.len (struct.get $resource-binding $name $p)) 0))
+            (||
+              (i32.gt_u (struct.get $resource-binding $suspends $p) 1)
+              (|| (i32.gt_u $op 3) (> (@list.len i32 $ps) 256))))
+          (then (return 0))
+          (else (nop)))
+        (if
+          (!= (= $op 0) (= (@bytes.len (struct.get $resource-binding $identity $p)) 0))
+          (then (return 0))
+          (else (nop)))
+        (@for $i
+          (bind $i i32 0)
+          (while (< $i (@list.len i32 $ps)))
+          (step (+ $i 1))
+          (if
+            (i32.eqz
+              (if
+                (result i32)
+                (&& (= $op 2) (= $i 0))
+                (then (= (@list.get i32 $ps $i) 4))
+                (else (&& (>= (@list.get i32 $ps $i) 1) (<= (@list.get i32 $ps $i) 2))))
+            )
+            (then (return 0))
+            (else (nop))))
+        (if
+          (= $op 1)
+          (then
+            (return (&& (= $r 3) (= (struct.get $resource-binding $suspends $p) 0))))
+          (else (nop)))
+        (if
+          (= $op 3)
+          (then
+            (return
+              (&&
+                (= $r 0)
+                (&&
+                  (= (struct.get $resource-binding $suspends $p) 0)
+                  (&& (= (@list.len i32 $ps) 1) (= (@list.get i32 $ps 0) 1))))
+            ))
+          (else (nop)))
+        (&& (i32.le_u $r 2) (|| (!= $op 2) (> (@list.len i32 $ps) 0))))
+    ))
+
+  (func $port-type
+    (param $root (ref $tree))
+    (param $p (ref $resource-binding))
+    (param $ty (ref $resource-value-type))
+    (param $mode i32)
+    (result i32)
+    (@effect pure)
+    (&&
+      (= (struct.get $resource-value-type $mode $ty) $mode)
+      (||
+        (< $mode 3)
+        (call $bytes.equal
+          (call $resource-type.key $root $ty)
+          (struct.get $resource-binding $identity $p))))
+  )
+  (type $Signature
+    (struct
+      (field $params (ref $list-builder< (ref $resource-value-type) >))
+      (field $result (mut (ref $resource-value-type)))
+      (field $results (mut i32))))
+  (func $signature
+    (param $root (ref $tree))
+    (param $d (ref $tree))
+    (param $policies $list< (ref $resource-binding) >)
+    (result $result< (ref $resource-function) , (ref $project-error) >)
+    (@effect reads writes allocates)
+    (@let
+      (($s
+         (struct.new $Signature
+           (call $list-builder.new< (ref $resource-value-type) >)
+           (struct.new $resource-value-type 0 -1)
+           0))
+       ($import (call $imports.field $d)))
+      (block
+        (result $result< (ref $resource-function) , (ref $project-error) >)
+        (if
+          (i32.eqz (call $tree.is-name (call $tree.at $d 1)))
+          (then (return (@result.err (call $tree.error $d 104))))
+          (else (nop)))
+        (@for-each $part (struct.get $tree $items $d)
+          (if
+            (|| (call $tree.head $part "param") (call $tree.head $part "result"))
+            (then
+              (@let
+                (($param (call $tree.head $part "param"))
+                 ($ty
+                   (call $resource-type.parse $root
+                     (call $tree.at $part (- (call $tree.len $part) 1))
+                     0)))
+                (block
+                  (if
+                    (||
+                      (!= (call $tree.len $part) (+ 2 $param))
+                      (||
+                        (< (struct.get $resource-value-type $mode $ty) 0)
+                        (&& $param
+                          (i32.eqz (call $tree.is-name (call $tree.at $part 1))))
+                      ))
+                    (then (return (@result.err (call $tree.error $part 110))))
+                    (else (nop)))
+                  (if $param
+                    (then
+                      (call $list-builder.push< (ref $resource-value-type) >
+                        (struct.get $Signature $params $s)
+                        $ty))
+                    (else
+                      (block
+                        (struct.set $Signature $result $s $ty)
+                        (struct.set $Signature $results $s
+                          (+ (struct.get $Signature $results $s) 1))))
+                  ))))
+            (else (nop))))
+        (@let
+          (($ps
+             (call $list-builder.finish< (ref $resource-value-type) >
+               (struct.get $Signature $params $s)))
+           ($ret (struct.get $Signature $result $s))
+           ($policy
+             (if
+               (result (ref null $resource-binding))
+               (ref.is_null $import)
+               (then (ref.null $resource-binding))
+               (else (call $lookup $policies (ref.as_non_null $import))))
+           ))
+          (block
+            (result $result< (ref $resource-function) , (ref $project-error) >)
+            (if
+              (||
+                (> (struct.get $Signature $results $s) 1)
+                (> (@list.len (ref $resource-value-type) $ps) 256))
+              (then (return (@result.err (call $tree.error $d 104))))
+              (else (nop)))
+            (if
+              (ref.is_null $import)
+              (then
+                (if
+                  (= (struct.get $resource-value-type $mode $ret) 4)
+                  (then (return (@result.err (call $tree.error $d 227))))
+                  (else (nop))))
+              (else
+                (block
+                  (if
+                    (ref.is_null $policy)
+                    (then (return (@result.err (call $tree.error $d 228))))
+                    (else (nop)))
+                  (@let $p (ref.as_non_null $policy)
+                    (block
+                      (if
+                        (||
+                          (!=
+                            (@list.len (ref $resource-value-type) $ps)
+                            (@list.len i32 (struct.get $resource-binding $params $p)))
+                          (i32.eqz
+                            (call $port-type $root $p $ret
+                              (struct.get $resource-binding $result $p))))
+                        (then (return (@result.err (call $tree.error $d 228))))
+                        (else (nop)))
+                      (@for $i
+                        (bind $i i32 0)
+                        (while (< $i (@list.len (ref $resource-value-type) $ps)))
+                        (step (+ $i 1))
+                        (if
+                          (i32.eqz
+                            (call $port-type $root $p
+                              (@list.get (ref $resource-value-type) $ps $i)
+                              (@list.get i32
+                                (struct.get $resource-binding $params $p)
+                                $i)))
+                          (then (return (@result.err (call $tree.error $d 228))))
+                          (else (nop))))
+                    ))))
+            )
+            (@result.ok (struct.new $resource-function $d $ps $ret $policy))))
+      )))
+
+  (func $resource-policy.functions
+    (param $root (ref $tree))
+    (param $policies $list< (ref $resource-binding) >)
+    (result $result<$list< (ref $resource-function) >, (ref $project-error) >)
+    (@effect reads writes allocates)
+    (@let $out (call $list-builder.new< (ref $resource-function) >)
+      (block
+        (result $result<$list< (ref $resource-function) >, (ref $project-error) >)
+        (if
+          (> (@list.len (ref $resource-binding) $policies) 256)
+          (then (return (@result.err (call $tree.error $root 150))))
+          (else (nop)))
+        (@for $i
+          (bind $i i32 0)
+          (while (< $i (@list.len (ref $resource-binding) $policies)))
+          (step (+ $i 1))
+          (@let $p (@list.get (ref $resource-binding) $policies $i)
+            (block
+              (if
+                (i32.eqz (call $resource-policy.valid $p))
+                (then (return (@result.err (call $tree.error $root 228))))
+                (else (nop)))
+              (@for $j
+                (bind $j i32 0)
+                (while (< $j $i))
+                (step (+ $j 1))
+                (@let $q (@list.get (ref $resource-binding) $policies $j)
+                  (if
+                    (||
+                      (&&
+                        (call $bytes.equal
+                          (struct.get $resource-binding $module $p)
+                          (struct.get $resource-binding $module $q))
+                        (call $bytes.equal
+                          (struct.get $resource-binding $name $p)
+                          (struct.get $resource-binding $name $q)))
+                      (&&
+                        (&&
+                          (= (struct.get $resource-binding $operation $p) 3)
+                          (= (struct.get $resource-binding $operation $q) 3))
+                        (call $bytes.equal
+                          (struct.get $resource-binding $identity $p)
+                          (struct.get $resource-binding $identity $q))))
+                    (then (return (@result.err (call $tree.error $root 228))))
+                    (else (nop))))
+              ))))
+        (@for-each $d (struct.get $tree $items $root)
+          (if
+            (call $tree.head $d "func")
+            (then
+              (@match (call $signature $root $d $policies)
+                (@case err ($e) (return (@result.err $e)))
+                (@case ok ($f)
+                  (call $list-builder.push< (ref $resource-function) > $out $f))))
+            (else (nop))))
+        (@let $fs (call $list-builder.finish< (ref $resource-function) > $out)
+          (block
+            (result $result<$list< (ref $resource-function) >, (ref $project-error) >)
+            (@for-each $d (struct.get $tree $items $root)
+              (if
+                (call $tree.head $d "type")
+                (then
+                  (@let
+                    (($r (call $tree.at $d 2))
+                     ($f (call $resource-function.find $fs (call $tree.at $r 2))))
+                    (block
+                      (if
+                        (i32.eqz
+                          (&&
+                            (call $tree.head $r "@resource")
+                            (&&
+                              (= (call $tree.len $r) 3)
+                              (= (struct.get $tree $kind (call $tree.at $r 1)) 1))))
+                        (then (return (@result.err (call $tree.error $d 227))))
+                        (else (nop)))
+                      (if
+                        (ref.is_null $f)
+                        (then (return (@result.err (call $tree.error $d 228))))
+                        (else (nop)))
+                      (@let $p
+                        (struct.get $resource-function $policy (ref.as_non_null $f))
+                        (block
+                          (if
+                            (ref.is_null $p)
+                            (then (return (@result.err (call $tree.error $d 228))))
+                            (else (nop)))
+                          (if
+                            (i32.eqz
+                              (&&
+                                (=
+                                  (struct.get $resource-binding $operation
+                                    (ref.as_non_null $p))
+                                  3)
+                                (call $bytes.equal
+                                  (struct.get $resource-binding $identity
+                                    (ref.as_non_null $p))
+                                  (struct.get $tree $value (call $tree.at $r 1))))
+                            )
+                            (then (return (@result.err (call $tree.error $d 228))))
+                            (else (nop))))
+                      ))))
+                (else (nop))))
+            (@result.ok $fs))))
+    ))
+
+  (func $resource-policy.shapes
+    (param $root (ref $tree))
+    (result (ref null $project-error))
+    (@effect reads writes allocates)
+    (block
+      (result (ref null $project-error))
+      (if
+        (> (call $tree.len $root) 1024)
+        (then (return (call $tree.error $root 150)))
+        (else (nop)))
+      (@for $i
+        (bind $i i32 1)
+        (while (< $i (call $tree.len $root)))
+        (step (+ $i 1))
+        (@let $d (call $tree.at $root $i)
+          (block
+            (if
+              (call $tree.head $d "@use")
+              (then
+                (if
+                  (i32.eqz
+                    (&&
+                      (= (call $tree.len $d) 3)
+                      (&&
+                        (call $bytes.equal
+                          (struct.get $tree $value (call $tree.at $d 1))
+                          (@string.bytes "walz:core"))
+                        (&&
+                          (call $tree.head (call $tree.at $d 2) "type")
+                          (&&
+                            (= (call $tree.len (call $tree.at $d 2)) 2)
+                            (call $tree.is
+                              (call $tree.at (call $tree.at $d 2) 1)
+                              "$borrow"))))
+                    ))
+                  (then (return (call $tree.error $d 230)))
+                  (else (nop))))
+              (else (nop)))
+            (if
+              (|| (call $tree.head $d "type") (call $tree.head $d "@type.alias"))
+              (then
+                (block
+                  (if
+                    (||
+                      (!= (call $tree.len $d) 3)
+                      (i32.eqz (call $tree.is-name (call $tree.at $d 1))))
+                    (then (return (call $tree.error $d 104)))
+                    (else (nop)))
+                  (if
+                    (&&
+                      (call $tree.head $d "@type.alias")
+                      (<
+                        (struct.get $resource-value-type $mode
+                          (call $resource-type.parse $root (call $tree.at $d 2) 0))
+                        0))
+                    (then (return (call $tree.error $d 110)))
+                    (else (nop))))
+              )
+              (else (nop)))
+            (@for $j
+              (bind $j i32 1)
+              (while (< $j $i))
+              (step (+ $j 1))
+              (@let $q (call $tree.at $root $j)
+                (block
+                  (if
+                    (&&
+                      (= (call $tree.head $d "func") (call $tree.head $q "func"))
+                      (&&
+                        (||
+                          (call $tree.head $d "func")
+                          (||
+                            (call $tree.head $d "type")
+                            (call $tree.head $d "@type.alias")))
+                        (call $tree.eq (call $tree.at $d 1) (call $tree.at $q 1))))
+                    (then (return (call $tree.error $d 206)))
+                    (else (nop)))
+                  (if
+                    (&&
+                      (&& (call $tree.head $d "type") (call $tree.head $q "type"))
+                      (&&
+                        (&&
+                          (call $tree.head (call $tree.at $d 2) "@resource")
+                          (call $tree.head (call $tree.at $q 2) "@resource"))
+                        (call $tree.eq
+                          (call $tree.at (call $tree.at $d 2) 1)
+                          (call $tree.at (call $tree.at $q 2) 1))))
+                    (then (return (call $tree.error $d 206)))
+                    (else (nop))))
+              ))
+            (if
+              (call $tree.head $d "func")
+              (then
+                (@let $import (call $imports.field $d)
+                  (@for $a
+                    (bind $a i32 2)
+                    (while (< $a (call $tree.len $d)))
+                    (step (+ $a 1))
+                    (@let $part (call $tree.at $d $a)
+                      (block
+                        (if
+                          (call $tree.head $part "import")
+                          (then
+                            (if
+                              (i32.eqz
+                                (&&
+                                  (= (call $tree.len $part) 3)
+                                  (&&
+                                    (=
+                                      (struct.get $tree $kind (call $tree.at $part 1))
+                                      1)
+                                    (=
+                                      (struct.get $tree $kind (call $tree.at $part 2))
+                                      1))))
+                              (then (return (call $tree.error $part 228)))
+                              (else (nop))))
+                          (else (nop)))
+                        (if
+                          (&&
+                            (i32.eqz (ref.is_null $import))
+                            (i32.eqz
+                              (||
+                                (||
+                                  (call $tree.head $part "param")
+                                  (call $tree.head $part "result"))
+                                (||
+                                  (call $tree.head $part "import")
+                                  (call $tree.head $part "@effect"))))
+                          )
+                          (then (return (call $tree.error $part 228)))
+                          (else (nop)))
+                        (if
+                          (call $tree.head $part "export")
+                          (then
+                            (if
+                              (!= (call $tree.len $part) 2)
+                              (then (return (call $tree.error $part 104)))
+                              (else (nop))))
+                          (else (nop)))
+                        (if
+                          (call $tree.head $part "param")
+                          (then
+                            (@for $b
+                              (bind $b i32 2)
+                              (while (< $b $a))
+                              (step (+ $b 1))
+                              (@let $old (call $tree.at $d $b)
+                                (if
+                                  (&&
+                                    (call $tree.head $old "param")
+                                    (call $tree.eq
+                                      (call $tree.at $old 1)
+                                      (call $tree.at $part 1)))
+                                  (then (return (call $tree.error $part 206)))
+                                  (else (nop))))
+                            ))
+                          (else (nop))))
+                    ))))
+              (else (nop))))
+        ))
+      (ref.null $project-error))))

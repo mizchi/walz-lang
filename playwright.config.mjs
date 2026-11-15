@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "runtime/e2e",
   // These suites have their own servers and configurations.
-  testIgnore: ["**/composition.spec.mjs", "**/selfhost.spec.mjs"],
+  testIgnore: ["**/composition.spec.mjs", "**/selfhost.spec.mjs", "**/native-borrows.spec.mjs"],
   workers: 1,
   timeout: 60000,
   use: {

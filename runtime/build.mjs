@@ -6,6 +6,7 @@ import { dirname, resolve, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { adaptJspiGlue } from "./jco-compat.mjs";
 import { nativeHostResults } from "./jco-native-results.mjs";
+import { nativeBorrowCaptures } from "./jco-native-borrows.mjs";
 import { bindCoreModuleUrls } from "./jco-urls.mjs";
 
 const execFile = promisify(execFileCallback);
@@ -44,8 +45,8 @@ export async function build(source, directory, options = {}) {
       path,
       name.endsWith(".js")
         ? (name === "component.js"
-            ? bindCoreModuleUrls(manifest.composition ? nativeHostResults(new TextDecoder().decode(bytes)) : adaptJspiGlue(new TextDecoder().decode(bytes)), coreModuleNames)
-            : manifest.composition ? nativeHostResults(new TextDecoder().decode(bytes)) : adaptJspiGlue(new TextDecoder().decode(bytes)))
+            ? bindCoreModuleUrls(manifest.composition ? nativeBorrowCaptures(nativeHostResults(new TextDecoder().decode(bytes))) : adaptJspiGlue(new TextDecoder().decode(bytes)), coreModuleNames)
+            : manifest.composition ? nativeBorrowCaptures(nativeHostResults(new TextDecoder().decode(bytes))) : adaptJspiGlue(new TextDecoder().decode(bytes)))
         : bytes,
     );
   }

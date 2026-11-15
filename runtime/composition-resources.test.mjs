@@ -31,7 +31,7 @@ test('inferred resource bindings preserve own/borrow identity and drop once',{ti
     assert.equal(await api.handled(),42);assert.equal(closed,22,'handled exceptions close the scoped owner once');
     assert.ok(memories.length);for(const m of memories)assert.equal(m.live(),0);
     if(global.gc) {
-      const weak=await(async()=>{const f=await api.make();const weak=new WeakRef(f);await api.close(f);return weak;})();
+      const weak=await(async()=>{const f=await api.make();const weak=new WeakRef(f);assert.equal(await api.read(f),42);await api.close(f);return weak;})();
       await collect();assert.equal(weak.deref(),undefined,'closed host resource retained');
     }
     // Separate instantiations use their own resource tables.

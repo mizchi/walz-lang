@@ -1,0 +1,51 @@
+cargo test --locked --test native_borrows --test native_resources --test resources
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Finished `test` profile [unoptimized] target(s) in 0.21s
+     Running tests/native_borrows.rs (target/debug/deps/native_borrows-365b7cd572e19148)
+
+running 3 tests
+test borrowed_parameters_cannot_escape_through_results_fields_or_captures ... ok
+test asynchronous_borrows_can_be_reused_without_becoming_owners ... ok
+test native_world_checks_ownership_mode_and_async_status_independently ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.77s
+
+     Running tests/native_resources.rs (target/debug/deps/native_resources-aea8fb241d7c8626)
+
+running 4 tests
+test generated_resource_bindings_check_own_borrow_and_keep_the_destructor ... ok
+test native_resource_own_and_borrow_use_the_original_wit_identity ... ok
+test numeric_resource_factories_are_not_native_own_handles ... ok
+test generated_typed_imports_and_reexported_resource_aliases_compile ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.65s
+
+     Running tests/resources.rs (target/debug/deps/resources-1cc74c3282f8e340)
+
+running 7 tests
+test a_branch_cannot_carry_a_borrow_out_of_using ... ok
+test borrowed_resources_cannot_escape_or_be_duplicated ... ok
+test using_closes_before_recurring_outside_its_scope ... ok
+test resources_and_borrows_resolve_across_an_opaque_namespace ... ok
+test dce_retains_the_implicit_destructor_of_a_raw_resource_factory ... ok
+test a_trusted_reader_factory_returns_an_independent_affine_endpoint ... ok
+test resource_using_is_typed_and_independently_checks_ownership ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.82s
+
+node --expose-gc --test runtime/native-borrows.test.mjs runtime/jco-native-borrows.test.mjs
+✔ capture cleanup preserves an in-flight borrow (3.005375ms)
+✔ capture cleanup preserves an existing owner (1.115292ms)
+✔ returning or rejecting does not retire a still-live canonical handle (0.7765ms)
+✔ resource capture identity is independent of component handle-table indices (0.289375ms)
+✔ async resource borrows retire captures after completion and close (2053.788375ms)
+✔ canonical ABI enforces loans across yield and cooperative cancellation (492.399958ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2625.836

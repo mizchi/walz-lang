@@ -108,8 +108,10 @@ source API with `@use`; no instance is created by that selection. Existing
 ```
 
 The entry selects it with `(@use "./answer.walz" (func $answer))`.
-Native `import` remains an external instantiation requirement; the bootstrap
-Core emitter does not yet implement those requirements.
+Native `import` remains an external instantiation requirement. The bootstrap
+[Core emitter supports function imports](selfhost-imports.md) with checked
+signatures and native function indices; the embedding supplies their implementations.
+Other import kinds and generated WIT/Component adapters remain outside this entry.
 
 Component names follow the main compiler: `@connect` supplies a connection and
 `@bind` is retired. Component composition and constructor selection require the
@@ -202,7 +204,13 @@ it. Initializer lowering adds no control frame, preserving numeric branch depth.
     (else (@recur $sum (- $n 1) (+ $acc 7)))))
 ```
 
-`@for` lowers its bind/while/step/body to this control structure. `@for-each`
+Owned loop bindings additionally pass the [box contract](selfhost-ownership.md):
+consume old owners before each recur, preserve the outer owner context, and
+consume loop owners on normal exit. Empty result vectors mean unit; larger
+vectors remain unsupported.
+
+`@for` expands its bind/while/step/body to this control structure before type
+and ownership checking. `@for-each`
 captures a core list once, iterates in order and requires a unit body. It supports
 a name or a two-element tuple pattern. Tuple lets evaluate their initializer
 once. Generated slots and labels cannot be named through source indices.
@@ -244,8 +252,19 @@ The checker unions all instruction effects and propagates direct-call effects
 to a fixed point, including unannotated callees, recursion and unreachable
 instructions. An annotation is an upper bound; a missing annotation supplies no
 bound. Unknown or duplicate effect names are rejected. A violation is code 123.
-This subset has no host imports, async/exception effects or effect polymorphism.
-Ownership/resource/proof constructs remain unsupported until their checks exist.
+[Native exceptions](selfhost-exceptions.md) support concrete tags, typed throws
+and try_table with all four catch variants. The [v2 ownership graph](selfhost-ownership-control.md)
+checks the bounded owned exception/control subset before marker erasure.
+
+[Core function imports](selfhost-imports.md) are supported, with unknown host
+effects outside these bounds. Throw/throw_ref effects are also conservatively
+outside these bounds, including locally caught throws. Escaping-tag and async
+effect inference and effect polymorphism remain unported.
+The [bounded box ownership pass](selfhost-ownership.md) is separate from these
+GC effects. A separate [policy-aware resource entry](selfhost-resource-codegen.md)
+checks bounded own/borrow paths and emits synchronous Core handle calls with
+using cleanup. Its host policies are not inferred by ordinary `compileProject`.
+The full proof/effect system and executable async resource support remain unported.
 
 ## 4. Minimal core
 
@@ -262,6 +281,7 @@ no default integer width.
 | `$tuple<A,B>` | new, typed/inferred two-name let and for-each patterns |
 | `$option<T>` | some/none and exhaustive match/default |
 | `$result<T,E>` | ok/err and exhaustive match/default |
+| `$box<T>` | explicit new/move/close, own match and checked structured loop transfers |
 | Builders | list-builder and bytes-builder, including immutable publication |
 
 `@bytes.from-array $Array value` and its optional `start length` form accept
@@ -276,7 +296,8 @@ immutable source is semantically pure. `@bytes.copy-to-array` still requires a
 mutable i8 destination. Opaque layouts and nullable source values remain errors.
 
 Option/Result/Tuple/List payloads are currently shared and nonunit. Unit-valued
-container payloads, owned resources, futures and streams are not ported.
+container payloads, owned resources inside these containers, futures and streams
+are not ported. Standalone resources use the separate policy-aware entry above.
 Match checks variant/payload arities and exhaustiveness; only the selected
 branch executes, and its scrutinee is evaluated once. Arbitrary user enums and field destructuring remain future work.
 Named construction is supported as described below.
@@ -429,10 +450,12 @@ just test-selfhost-e2e
 just test-selfhost-bench
 ```
 
-The maintained frontend correctness corpus is v10; it includes static-library,
-Component phase-contract, named-construction, alias, constraint and expansion-
-budget cases, checked ABI metadata and control/inference regressions, without
-changing recorded benchmark inputs.
+The maintained frontend correctness corpus is v12, with 208 accepted and 183
+rejected cases. It includes static-library, Component phase-contract,
+named-construction, alias, constraint and expansion-budget cases, checked ABI
+metadata, box ownership and control/inference regressions. Import, exception and
+resource groups are recorded separately by the [v11 stage gate](selfhost-stages.md).
+These additions do not change recorded benchmark inputs.
 Tests cover both JS adapters and Chromium, the native project example, malformed
 forms, lazy branches, source identity/ranges, opacity after specialization,
 explicit recursive groups, generic caching/growth limits, effect unions,
@@ -443,9 +466,13 @@ and rejected library initializers. Emitted modules
 also pass independent Wasm validation. ABI counters do not prove reclamation of
 every guest GC allocation.
 
-Remaining work includes ownership/proof and ABI
+The [box ownership subset](selfhost-ownership.md) checks explicit moves before
+marker erasure; unsupported owned carriers and control flow stay closed. The
+optional [resource compiler](selfhost-resource-codegen.md) separately checks typed
+host policies and bounded exception paths before synchronous Core lowering.
+Remaining work includes full ownership/borrow/proof and ABI
 lowering, closures/callable constraints, the rest of core, floating point/SIMD,
-multi-value control, memories and imports, and complete recursive type
+multi-value control, memories and non-function imports, and complete recursive type
 equivalence. WIT/component imports and async runtimes are not output features of
 this backend. The current subset passes stage 1/2 reproducibility; this does not
 make it a replacement for the full Rust compiler.

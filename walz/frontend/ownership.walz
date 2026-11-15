@@ -1,0 +1,804 @@
+(module
+  (@use "walz:core"
+    (type $bytes)
+    (type $list)
+    (type $result)
+    (type $list-builder)
+    (func $list-builder.new)
+    (func $list-builder.push)
+    (func $list-builder.finish)
+    (func $list-builder.len))
+  (@use "./tree.walz"
+    (type $tree)
+    (type $project-error)
+    (func $tree.at)
+    (func $tree.len)
+    (func $tree.is)
+    (func $tree.head)
+    (func $tree.eq)
+    (func $tree.atom)
+    (func $tree.name)
+    (func $tree.copy)
+    (func $tree.error)
+    (func $tree.form)
+    (func $tree.is-name)
+    (func $t1)
+    (func $t2)
+    (func $t3)
+    (func $work.snapshot))
+  (@use "../checker/ownership.walz"
+    (type $ownership-node)
+    (type $ownership-error)
+    (func $ownership.certify))
+  (@use "./imports.walz" (func $imports.field))
+  (@use "./ownership-graph.walz" (func $owner-source.lower))
+  (@use "./ownership-types.walz"
+    (func $owner-types.heap $heap)
+    (func $owner-types.involves $involves)
+    (func $owner-types.owned))
+  (@export (func $ownership.lower))
+  ;; Typed source produces a contract before ownership markers are erased.
+  ;; Structured tail loops use the existing v1 loop/again contract.
+  ;; Modules with native exceptions use the independent v2 graph below.
+  (type $State
+    (struct
+      (field $heaps $list<(ref $tree)>)
+      (field $nodes (ref $list-builder<(ref $ownership-node)>))
+      (field $origins (ref $list-builder<(ref $tree)>))
+      (field $next (mut i32))
+      (field $error (mut (ref null $project-error))))
+  )
+  (type $Binding
+    (struct
+      (field $name (ref $tree))
+      (field $slot i32)
+      (field $parent (ref null $Binding))))
+  (type $Scope
+    (struct
+      (field $env (mut (ref null $Binding)))
+      (field $index (mut i32))
+      (field $exported (mut i32))
+      (field $inputs (ref $list-builder<i32>))))
+  (type $Checked (struct (field $tree (ref $tree)) (field $op i32)))
+  (func $fail
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (@effect reads writes allocates)
+    (if
+      (ref.is_null (struct.get $State $error $s))
+      (then (struct.set $State $error $s (call $tree.error $n 227)))
+      (else (nop))))
+
+  (func $slot
+    (param $env (ref null $Binding))
+    (param $name (ref $tree))
+    (result i32)
+    (@effect allocates)
+    (if
+      (result i32)
+      (ref.is_null $env)
+      (then -1)
+      (else
+        (@let $b (ref.as_non_null $env)
+          (if
+            (result i32)
+            (call $tree.eq (struct.get $Binding $name $b) $name)
+            (then (struct.get $Binding $slot $b))
+            (else (call $slot (struct.get $Binding $parent $b) $name))))
+      )))
+
+  (func $fresh
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (result i32)
+    (@effect reads writes allocates)
+    (@let $id (struct.get $State $next $s)
+      (block
+        (result i32)
+        (struct.set $State $next $s (+ $id 1))
+        (if (>= $id 4096) (then (call $fail $s $n)) (else (nop)))
+        $id)))
+
+  (func $op
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (param $kind i32)
+    (param $slot i32)
+    (param $children $list<i32>)
+    (result i32)
+    (@effect reads writes allocates)
+    (call $op-with-slots $s $n $kind $slot (@list.new i32) $children))
+
+  (func $op-with-slots
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (param $kind i32)
+    (param $slot i32)
+    (param $slots $list<i32>)
+    (param $children $list<i32>)
+    (result i32)
+    (@effect reads writes allocates)
+    (@let $index
+      (call $list-builder.len<(ref $ownership-node)> (struct.get $State $nodes $s))
+      (block
+        (result i32)
+        (call $list-builder.push<(ref $ownership-node)>
+          (struct.get $State $nodes $s)
+          (struct.new $ownership-node
+            $kind
+            $slot
+            $slots
+            $children
+            (struct.get $tree $start $n)
+            (struct.get $tree $end $n)))
+        (call $list-builder.push<(ref $tree)> (struct.get $State $origins $s) $n)
+        $index)))
+
+  (func $walk
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (param $env (ref null $Binding))
+    (param $loop (ref null $tree))
+    (param $depth i32)
+    (result (ref $Checked))
+    (@effect reads writes allocates)
+    (block
+      (result (ref $Checked))
+      (if
+        (|| (> $depth 128) (i32.eqz (ref.is_null (struct.get $State $error $s))))
+        (then (block (call $fail $s $n) (return (struct.new $Checked $n 0))))
+        (else (nop)))
+      (if
+        (call $tree.head $n "@move")
+        (then
+          (@let $id (call $slot $env (call $tree.at $n 1))
+            (block
+              (if (< $id 0) (then (call $fail $s $n)) (else (nop)))
+              (return
+                (struct.new $Checked
+                  (call $t1 $n "local.get" (call $tree.at $n 1))
+                  (call $op $s $n 1 $id (@list.new i32))))
+            )))
+        (else (nop)))
+      (if
+        (call $tree.head $n "@let")
+        (then (return (call $let $s $n $env $loop $depth)))
+        (else (nop)))
+      (if
+        (call $tree.head $n "if")
+        (then (return (call $if $s $n $env $loop $depth)))
+        (else (nop)))
+      (if
+        (call $tree.head $n "@loop")
+        (then (return (call $loop $s $n $env $depth)))
+        (else (nop)))
+      (if
+        (call $tree.head $n "@recur")
+        (then
+          (if
+            (ref.is_null $loop)
+            (then (call $fail $s $n))
+            (else
+              (if
+                (i32.eqz
+                  (call $tree.eq
+                    (call $tree.at $n 1)
+                    (call $tree.at (ref.as_non_null $loop) 1)))
+                (then (call $fail $s $n))
+                (else (nop))))
+          ))
+        (else (nop)))
+      (if
+        (||
+          (call $tree.head $n "@box.new")
+          (|| (call $tree.head $n "@box.close") (call $tree.head $n "@box.open")))
+        (then
+          (@let
+            (($open (call $tree.head $n "@box.open"))
+             ($new (call $tree.head $n "@box.new"))
+             ($child
+               (call $walk $s
+                 (call $tree.at $n
+                   (if (result i32) (call $tree.head $n "@box.close") (then 1) (else 2)))
+                 $env
+                 $loop
+                 (+ $depth 1))))
+            (block
+              (if
+                (&& $open (!= (struct.get $tree $kind $n) 8))
+                (then (call $fail $s $n))
+                (else (nop)))
+              (return
+                (struct.new $Checked
+                  (if
+                    (result (ref $tree))
+                    $new
+                    (then
+                      (call $t2 $n "struct.new"
+                        (call $tree.at $n 1)
+                        (struct.get $Checked $tree $child)))
+                    (else
+                      (if
+                        (result (ref $tree))
+                        $open
+                        (then
+                          (call $t3 $n "struct.get"
+                            (call $tree.at $n 1)
+                            (call $tree.atom $n "$value")
+                            (struct.get $Checked $tree $child)))
+                        (else (call $t1 $n "drop" (struct.get $Checked $tree $child))))
+                    ))
+                  (struct.get $Checked $op $child))))
+          ))
+        (else (nop)))
+      (if
+        (|| (call $tree.head $n "local.get") (call $tree.is-name $n))
+        (then
+          (if
+            (>=
+              (call $slot $env
+                (if
+                  (result (ref $tree))
+                  (call $tree.head $n "local.get")
+                  (then (call $tree.at $n 1))
+                  (else $n)))
+              0)
+            (then (call $fail $s $n))
+            (else (nop))))
+        (else (nop)))
+      ;; Reject physical representation access and unmodelled control transfer.
+      (if
+        (||
+          (call $heap (struct.get $State $heaps $s) $n)
+          (||
+            (call $tree.head $n "@for")
+            (||
+              (call $tree.head $n "loop")
+              (||
+                (call $tree.head $n "br")
+                (||
+                  (call $tree.head $n "br_if")
+                  (||
+                    (call $tree.head $n "br_table")
+                    (||
+                      (call $tree.head $n "unreachable")
+                      (||
+                        (call $tree.head $n "select")
+                        (|| (call $tree.head $n "try") (call $tree.head $n "try_table"))))
+                  ))))
+          ))
+        (then (call $fail $s $n))
+        (else (nop)))
+      (if
+        (&& (call $tree.head $n "block") (call $tree.is-name (call $tree.at $n 1)))
+        (then (call $fail $s $n))
+        (else (nop)))
+      (@let
+        (($parts (call $list-builder.new<(ref $tree)>))
+         ($ops (call $list-builder.new<i32>)))
+        (block
+          (result (ref $Checked))
+          (@for $i
+            (bind $i i32 0)
+            (while (< $i (call $tree.len $n)))
+            (step (+ $i 1))
+            (@let $part (call $tree.at $n $i)
+              (if
+                (||
+                  (= $i 0)
+                  (||
+                    (call $tree.head $part "result")
+                    (&&
+                      (= $i 1)
+                      (|| (call $tree.head $n "call") (call $tree.head $n "@recur"))))
+                )
+                (then (call $list-builder.push<(ref $tree)> $parts $part))
+                (else
+                  (@let $checked (call $walk $s $part $env $loop (+ $depth 1))
+                    (block
+                      (call $list-builder.push<(ref $tree)> $parts
+                        (struct.get $Checked $tree $checked))
+                      (call $list-builder.push<i32> $ops
+                        (struct.get $Checked $op $checked))))
+                ))))
+          (if
+            (call $tree.head $n "return")
+            (then
+              (call $list-builder.push<i32> $ops (call $op $s $n 7 -1 (@list.new i32))))
+            (else (nop)))
+          (if
+            (call $tree.head $n "@recur")
+            (then
+              (call $list-builder.push<i32> $ops (call $op $s $n 6 -1 (@list.new i32))))
+            (else (nop)))
+          (struct.new $Checked
+            (call $tree.copy $n
+              (struct.get $tree $kind $n)
+              (struct.get $tree $value $n)
+              (call $list-builder.finish<(ref $tree)> $parts))
+            (call $op $s $n 3 -1 (call $list-builder.finish<i32> $ops))))
+      )))
+
+  (func $loop
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (param $env (ref null $Binding))
+    (param $depth i32)
+    (result (ref $Checked))
+    (@effect reads writes allocates)
+    (@let
+      (($scope (struct.new $Scope $env 0 0 (call $list-builder.new<i32>)))
+       ($parts (call $list-builder.new<(ref $tree)>))
+       ($ops (call $list-builder.new<i32>)))
+      (block
+        (result (ref $Checked))
+        (call $list-builder.push<(ref $tree)> $parts (call $tree.at $n 1))
+        (@loop $binds
+          (bind $i i32 2)
+          (result (ref $Checked))
+          (if
+            (result (ref $Checked))
+            (&&
+              (< $i (call $tree.len $n))
+              (call $tree.head (call $tree.at $n $i) "bind"))
+            (then
+              (@let
+                (($bind (call $tree.at $n $i))
+                 ($ty (call $tree.at $bind 2))
+                 ($id
+                   (if
+                     (result i32)
+                     (call $owner-types.owned (struct.get $State $heaps $s) $ty)
+                     (then (call $fresh $s $bind))
+                     (else -1)))
+                 ;; Initializers are evaluated in the outer scope, in source order.
+                 ($value
+                   (call $walk $s
+                     (call $tree.at $bind 3)
+                     $env
+                     (ref.null $tree)
+                     (+ $depth 1))))
+                (block
+                  (result (ref $Checked))
+                  (if
+                    (||
+                      (!= (call $tree.len $bind) 4)
+                      (i32.eqz (call $tree.is-name (call $tree.at $bind 1))))
+                    (then (call $fail $s $bind))
+                    (else (nop)))
+                  (if
+                    (>= $id 0)
+                    (then
+                      (block
+                        (if
+                          (!= (call $tree.len $ty) 2)
+                          (then (call $fail $s $bind))
+                          (else (nop)))
+                        (call $list-builder.push<i32>
+                          (struct.get $Scope $inputs $scope)
+                          $id)))
+                    (else (nop)))
+                  (struct.set $Scope $env $scope
+                    (struct.new $Binding
+                      (call $tree.at $bind 1)
+                      $id
+                      (struct.get $Scope $env $scope)))
+                  (call $list-builder.push<(ref $tree)> $parts
+                    (call $tree.form $bind "bind"
+                      (@list.new
+                        (ref $tree)
+                        (call $tree.at $bind 1)
+                        $ty
+                        (struct.get $Checked $tree $value))))
+                  (call $list-builder.push<i32> $ops (struct.get $Checked $op $value))
+                  (@recur $binds (+ $i 1))))
+            )
+            (else
+              (@let
+                (($result (call $tree.head (call $tree.at $n $i) "result"))
+                 ($body-at (+ $i $result)))
+                (block
+                  (result (ref $Checked))
+                  (if
+                    (!= (+ $body-at 1) (call $tree.len $n))
+                    (then (call $fail $s $n))
+                    (else (nop)))
+                  (if $result
+                    (then
+                      (call $list-builder.push<(ref $tree)> $parts
+                        (call $tree.at $n $i)))
+                    (else (nop)))
+                  (@let $body
+                    (call $walk $s (call $tree.at $n $body-at) (struct.get $Scope $env $scope) $n (+ $depth 1))
+                    (block
+                      (result (ref $Checked))
+                      (call $list-builder.push<(ref $tree)> $parts
+                        (struct.get $Checked $tree $body))
+                      (call $list-builder.push<i32> $ops
+                        (call $op-with-slots $s $n 5 -1
+                          (call $list-builder.finish<i32>
+                            (struct.get $Scope $inputs $scope))
+                          (@list.new i32 (struct.get $Checked $op $body))))
+                      (struct.new $Checked
+                        (call $tree.form $n "@loop"
+                          (call $list-builder.finish<(ref $tree)> $parts))
+                        (call $op $s $n 3 -1 (call $list-builder.finish<i32> $ops))))
+                  ))))
+          ))))
+  )
+
+  (func $let
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (param $env (ref null $Binding))
+    (param $loop (ref null $tree))
+    (param $depth i32)
+    (result (ref $Checked))
+    (@effect reads writes allocates)
+    (@let
+      (($ty (call $tree.at (call $tree.at $n 2) 1))
+       ($owned (call $owner-types.owned (struct.get $State $heaps $s) $ty))
+       ($id (if (result i32) $owned (then (call $fresh $s $n)) (else -1)))
+       ($value (call $walk $s (call $tree.at $n 3) $env $loop (+ $depth 1)))
+       ($body
+         (call $walk $s
+           (call $tree.at $n 4)
+           (struct.new $Binding (call $tree.at $n 1) $id $env)
+           $loop
+           (+ $depth 1))))
+      (struct.new $Checked
+        (call $tree.form $n "@let"
+          (@list.new
+            (ref $tree)
+            (call $tree.at $n 1)
+            (call $tree.at $n 2)
+            (struct.get $Checked $tree $value)
+            (struct.get $Checked $tree $body)))
+        (call $op $s $n 3 -1
+          (@list.new i32
+            (struct.get $Checked $op $value)
+            (if
+              (result i32)
+              $owned
+              (then
+                (call $op $s $n 2 $id (@list.new i32 (struct.get $Checked $op $body))))
+              (else (struct.get $Checked $op $body))))
+        ))))
+
+  (func $if
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (param $env (ref null $Binding))
+    (param $loop (ref null $tree))
+    (param $depth i32)
+    (result (ref $Checked))
+    (@effect reads writes allocates)
+    (@let
+      (($parts (call $list-builder.new<(ref $tree)>))
+       ($prefix (call $list-builder.new<i32>))
+       ($arms (call $list-builder.new<i32>)))
+      (block
+        (result (ref $Checked))
+        (call $list-builder.push<(ref $tree)> $parts (call $tree.at $n 0))
+        (@for $i
+          (bind $i i32 1)
+          (while (< $i (call $tree.len $n)))
+          (step (+ $i 1))
+          (@let $part (call $tree.at $n $i)
+            (if
+              (call $tree.head $part "result")
+              (then (call $list-builder.push<(ref $tree)> $parts $part))
+              (else
+                (@let $checked (call $walk $s $part $env $loop (+ $depth 1))
+                  (block
+                    (call $list-builder.push<(ref $tree)> $parts
+                      (struct.get $Checked $tree $checked))
+                    (call $list-builder.push<i32>
+                      (if
+                        (result (ref $list-builder<i32>))
+                        (||
+                          (call $tree.head $part "then")
+                          (call $tree.head $part "else"))
+                        (then $arms)
+                        (else $prefix))
+                      (struct.get $Checked $op $checked))))
+              ))))
+        (if
+          (= (call $list-builder.len<i32> $arms) 1)
+          (then
+            (call $list-builder.push<i32> $arms (call $op $s $n 0 -1 (@list.new i32))))
+          (else (nop)))
+        (call $list-builder.push<i32> $prefix
+          (call $op $s $n 4 -1 (call $list-builder.finish<i32> $arms)))
+        (struct.new $Checked
+          (call $tree.copy $n 2
+            (@bytes.new)
+            (call $list-builder.finish<(ref $tree)> $parts))
+          (call $op $s $n 3 -1 (call $list-builder.finish<i32> $prefix))))
+    ))
+
+  (func $function
+    (param $heaps $list<(ref $tree)>)
+    (param $fn (ref $tree))
+    (result $result<(ref $tree), (ref $project-error)>)
+    (@effect reads writes allocates)
+    (@let
+      (($s
+         (struct.new $State
+           $heaps
+           (call $list-builder.new<(ref $ownership-node)>)
+           (call $list-builder.new<(ref $tree)>)
+           0
+           (ref.null $project-error)))
+       ($scope
+         (struct.new $Scope (ref.null $Binding) 0 0 (call $list-builder.new<i32>)))
+       ($parts (call $list-builder.new<(ref $tree)>))
+       ($ops (call $list-builder.new<i32>)))
+      (block
+        (result $result<(ref $tree), (ref $project-error)>)
+        (drop (call $op $s $fn 0 -1 (@list.new i32)))
+        (@for $i
+          (bind $i i32 2)
+          (while (< $i (call $tree.len $fn)))
+          (step (+ $i 1))
+          (@let $part (call $tree.at $fn $i)
+            (block
+              (if
+                (call $tree.head $part "export")
+                (then (struct.set $Scope $exported $scope 1))
+                (else (nop)))
+              (if
+                (|| (call $tree.head $part "param") (call $tree.head $part "local"))
+                (then
+                  (@let
+                    (($ty (call $tree.at $part (- (call $tree.len $part) 1)))
+                     ($id
+                       (if
+                         (result i32)
+                         (call $owner-types.owned (struct.get $State $heaps $s) $ty)
+                         (then (call $fresh $s $part))
+                         (else -1))))
+                    (block
+                      (if
+                        (>= $id 0)
+                        (then
+                          (block
+                            (if
+                              (||
+                                (call $tree.head $part "local")
+                                (!= (call $tree.len $ty) 2))
+                              (then (call $fail $s $part))
+                              (else (nop)))
+                            (call $list-builder.push<i32>
+                              (struct.get $Scope $inputs $scope)
+                              $id)))
+                        (else (nop)))
+                      (if
+                        (= (call $tree.len $part) 3)
+                        (then
+                          (struct.set $Scope $env $scope
+                            (struct.new $Binding
+                              (call $tree.at $part 1)
+                              $id
+                              (struct.get $Scope $env $scope))))
+                        (else (nop)))
+                      (struct.set $Scope $env $scope
+                        (struct.new $Binding
+                          (call $tree.name $part "" (struct.get $Scope $index $scope))
+                          $id
+                          (struct.get $Scope $env $scope)))
+                      (struct.set $Scope $index $scope
+                        (+ (struct.get $Scope $index $scope) 1))))
+                )
+                (else (nop))))
+          ))
+        (if
+          (struct.get $Scope $exported $scope)
+          (then
+            (@for $i
+              (bind $i i32 2)
+              (while (< $i (call $tree.len $fn)))
+              (step (+ $i 1))
+              (@let $part (call $tree.at $fn $i)
+                (if
+                  (&&
+                    (||
+                      (call $tree.head $part "param")
+                      (call $tree.head $part "result"))
+                    (call $involves $heaps $part))
+                  (then (call $fail $s $part))
+                  (else (nop))))
+            ))
+          (else (nop)))
+        (call $list-builder.push<(ref $tree)> $parts (call $tree.at $fn 0))
+        (call $list-builder.push<(ref $tree)> $parts (call $tree.at $fn 1))
+        (@for $i
+          (bind $i i32 2)
+          (while (< $i (call $tree.len $fn)))
+          (step (+ $i 1))
+          (@let $part (call $tree.at $fn $i)
+            (if
+              (||
+                (|| (call $tree.head $part "param") (call $tree.head $part "local"))
+                (||
+                  (call $tree.head $part "result")
+                  (||
+                    (call $tree.head $part "export")
+                    (call $tree.head $part "@effect"))))
+              (then (call $list-builder.push<(ref $tree)> $parts $part))
+              (else
+                (@let $checked
+                  (call $walk $s $part (struct.get $Scope $env $scope) (ref.null $tree) 0)
+                  (block
+                    (call $list-builder.push<(ref $tree)> $parts
+                      (struct.get $Checked $tree $checked))
+                    (call $list-builder.push<i32> $ops
+                      (struct.get $Checked $op $checked))))
+              ))))
+        (@let $root (call $op $s $fn 3 -1 (call $list-builder.finish<i32> $ops))
+          (block
+            (result $result<(ref $tree), (ref $project-error)>)
+            (if
+              (i32.eqz (ref.is_null (struct.get $State $error $s)))
+              (then
+                (return (@result.err (ref.as_non_null (struct.get $State $error $s))))
+              )
+              (else (nop)))
+            (@match
+              (call $ownership.certify (call $list-builder.finish<(ref $ownership-node)> (struct.get $State $nodes $s)) $root (call $list-builder.finish<i32> (struct.get $Scope $inputs $scope)))
+              (@case err ($error)
+                (@let $at (struct.get $ownership-error $node $error)
+                  (@result.err
+                    (call $tree.error
+                      (if
+                        (result (ref $tree))
+                        (< $at 0)
+                        (then $fn)
+                        (else
+                          (@list.get
+                            (ref $tree)
+                            (call $work.snapshot<(ref $tree)>
+                              (struct.get $State $origins $s))
+                            $at)))
+                      (if
+                        (result i32)
+                        (= (struct.get $ownership-error $reason $error) 7)
+                        (then 150)
+                        (else 227))))
+                ))
+              (@case ok ($proof)
+                (@result.ok
+                  (call $tree.copy $fn 2
+                    (@bytes.new)
+                    (call $list-builder.finish<(ref $tree)> $parts))))
+            ))))
+    ))
+  ;; Route the whole exceptional module through v2 so calls and transient
+  ;; owned arguments cannot hide exceptional edges from the v1 producer.
+  (func $has-exceptions
+    (param $n (ref $tree))
+    (result i32)
+    (@effect reads writes allocates)
+    (block
+      (result i32)
+      (if
+        (||
+          (call $tree.head $n "tag")
+          (||
+            (call $tree.head $n "throw")
+            (||
+              (call $tree.head $n "throw_ref")
+              (|| (call $tree.head $n "try_table") (call $tree.head $n "try"))))
+        )
+        (then (return 1))
+        (else (nop)))
+      (@for-each $x (struct.get $tree $items $n)
+        (if (call $has-exceptions $x) (then (return 1)) (else (nop))))
+      0))
+  ;; Native external exports have the same closed owned ABI as inline exports.
+  (func $signature-owned
+    (param $fn (ref $tree))
+    (param $heaps $list<(ref $tree)>)
+    (result i32)
+    (@effect allocates)
+    (block
+      (result i32)
+      (@for-each $p (struct.get $tree $items $fn)
+        (if
+          (&&
+            (|| (call $tree.head $p "param") (call $tree.head $p "result"))
+            (call $involves $heaps $p))
+          (then (return 1))
+          (else (nop))))
+      0))
+
+  (func $external-owners
+    (param $root (ref $tree))
+    (param $heaps $list<(ref $tree)>)
+    (result (ref null $project-error))
+    (@effect allocates)
+    (block
+      (result (ref null $project-error))
+      (@for-each $e (struct.get $tree $items $root)
+        (if
+          (&&
+            (call $tree.head $e "export")
+            (call $tree.head (call $tree.at $e 2) "func"))
+          (then
+            (@for-each $f (struct.get $tree $items $root)
+              (if
+                (&&
+                  (call $tree.head $f "func")
+                  (&&
+                    (call $tree.eq
+                      (call $tree.at $f 1)
+                      (call $tree.at (call $tree.at $e 2) 1))
+                    (call $signature-owned $f $heaps)))
+                (then (return (call $tree.error $e 227)))
+                (else (nop))))
+          )
+          (else (nop))))
+      (ref.null $project-error)))
+
+  (func $ownership.lower
+    (param $root (ref $tree))
+    (param $heaps $list<(ref $tree)>)
+    (result $result<(ref $tree), (ref $project-error)>)
+    (@effect reads writes allocates)
+    (if
+      (result $result<(ref $tree), (ref $project-error)>)
+      (= (@list.len (ref $tree) $heaps) 0)
+      (then (@result.ok $root))
+      (else
+        (@let $parts (call $list-builder.new<(ref $tree)>)
+          (block
+            (result $result<(ref $tree), (ref $project-error)>)
+            (@let $public (call $external-owners $root $heaps)
+              (if
+                (i32.eqz (ref.is_null $public))
+                (then (return (@result.err (ref.as_non_null $public))))
+                (else (nop))))
+            (if
+              (call $has-exceptions $root)
+              (then (return (call $owner-source.lower $root $heaps)))
+              (else (nop)))
+            (@for-each $decl (struct.get $tree $items $root)
+              (if
+                (&&
+                  (call $tree.head $decl "func")
+                  (i32.eqz (ref.is_null (call $imports.field $decl))))
+                (then (return (@result.err (call $tree.error $decl 228))))
+                (else (nop))))
+            (call $list-builder.push<(ref $tree)> $parts (call $tree.at $root 0))
+            (@for $i
+              (bind $i i32 1)
+              (while (< $i (call $tree.len $root)))
+              (step (+ $i 1))
+              (@let $part (call $tree.at $root $i)
+                (if
+                  (&&
+                    (call $involves $heaps $part)
+                    (i32.eqz
+                      (&&
+                        (call $tree.head $part "type")
+                        (call $heap $heaps (call $tree.at $part 1))))
+                  )
+                  (then
+                    (if
+                      (call $tree.head $part "func")
+                      (then
+                        (@match (call $function $heaps $part)
+                          (@case err ($error) (return (@result.err $error)))
+                          (@case ok ($checked)
+                            (call $list-builder.push<(ref $tree)> $parts $checked))))
+                      ;; Shared GC storage and non-function declarations cannot own.
+                      (else (return (@result.err (call $tree.error $part 227))))
+                    ))
+                  (else (call $list-builder.push<(ref $tree)> $parts $part))))
+            )
+            (@result.ok
+              (call $tree.copy $root 2
+                (@bytes.new)
+                (call $list-builder.finish<(ref $tree)> $parts))))
+        ))))
+)

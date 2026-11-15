@@ -1,0 +1,346 @@
+(module
+  (@use "walz:core"
+    (type $list)
+    (type $result)
+    (type $list-builder)
+    (func $list-builder.new)
+    (func $list-builder.push)
+    (func $list-builder.finish))
+  (@use "./owner-sets.walz"
+    (func $owners.contains $contains)
+    (func $owners.equal $equal)
+    (func $owners.add $add)
+    (func $owners.remove $remove))
+  (@export
+    (type $ownership-node)
+    (type $ownership-error)
+    (opaque $ownership-proof)
+    (func $ownership.validate)
+    (func $ownership.certify))
+  ;; The existing v1 Rust/Lean contract, in a bounded postorder arena:
+  ;; 0 nop, 1 take, 2 scope, 3 seq, 4 branch, 5 loop, 6 again, 7 stop.
+  ;; Child indices must precede their parent. Public records are not certificates.
+  (type $ownership-node
+    (struct
+      (field $kind i32)
+      (field $slot i32)
+      (field $slots $list<i32>)
+      (field $children $list<i32>)
+      (field $start i32)
+      (field $end i32)))
+  (@abi.type $ownership-node (record "kind" "slot" "slots" "children" "start" "end"))
+  ;; Reasons: unavailable=1, already live=2, unconsumed=3, join=4,
+  ;; loop=5, malformed=6, budget=7. node=-1 identifies invalid entry/input data.
+  (type $ownership-error (struct (field $node i32) (field $reason i32)))
+  (@abi.type $ownership-error (record "node" "reason"))
+  (type $ownership-proof
+    (struct
+      (field $nodes $list<(ref $ownership-node)>)
+      (field $root i32)
+      (field $inputs $list<i32>)))
+  (type $Work
+    (struct
+      (field $nodes $list<(ref $ownership-node)>)
+      (field $fuel (mut i32))
+      (field $error (mut (ref null $ownership-error))))
+  )
+  (type $Eval (struct (field $live $list<i32>) (field $normal i32)))
+  (type $Live (struct (field $value (mut $list<i32>))))
+  (type $Join
+    (struct (field $value (mut (ref null $Eval))))
+  )
+  (type $Frame (struct (field $outer $list<i32>) (field $parent (ref null $Frame))))
+  (func $bad
+    (param $s (ref $Work))
+    (param $node i32)
+    (param $reason i32)
+    (@effect reads writes allocates)
+    (if
+      (ref.is_null (struct.get $Work $error $s))
+      (then (struct.set $Work $error $s (struct.new $ownership-error $node $reason)))
+      (else (nop))))
+
+  (func $bind
+    (param $s (ref $Work))
+    (param $at i32)
+    (param $xs $list<i32>)
+    (param $ids $list<i32>)
+    (result $list<i32>)
+    (@effect reads writes allocates)
+    (@let $live (struct.new $Live $xs)
+      (block
+        (result $list<i32>)
+        (@for-each $id $ids
+          (if
+            (||
+              (|| (< $id 0) (>= $id 4096))
+              (call $contains (struct.get $Live $value $live) $id))
+            (then (call $bad $s $at 2))
+            (else
+              (struct.set $Live $value $live
+                (call $add (struct.get $Live $value $live) $id))))
+        )
+        (struct.get $Live $value $live))))
+
+  (func $step
+    (param $s (ref $Work))
+    (param $at i32)
+    (param $live $list<i32>)
+    (param $loops (ref null $Frame))
+    (param $depth i32)
+    (result (ref $Eval))
+    (@effect reads writes allocates)
+    (block
+      (result (ref $Eval))
+      (if
+        (|| (> $depth 128) (<= (struct.get $Work $fuel $s) 0))
+        (then (block (call $bad $s $at 7) (return (struct.new $Eval $live 1))))
+        (else (nop)))
+      (if
+        (ref.is_null (struct.get $Work $error $s))
+        (then (struct.set $Work $fuel $s (- (struct.get $Work $fuel $s) 1)))
+        (else (return (struct.new $Eval $live 1))))
+      (@let
+        (($n (@list.get (ref $ownership-node) (struct.get $Work $nodes $s) $at))
+         ($kind (struct.get $ownership-node $kind $n))
+         ($slot (struct.get $ownership-node $slot $n))
+         ($children (struct.get $ownership-node $children $n)))
+        (block
+          (result (ref $Eval))
+          (if (= $kind 0) (then (return (struct.new $Eval $live 1))) (else (nop)))
+          (if
+            (= $kind 1)
+            (then
+              (block
+                (if
+                  (i32.eqz (call $contains $live $slot))
+                  (then (call $bad $s $at 1))
+                  (else (nop)))
+                (return (struct.new $Eval (call $remove $live $slot) 1))))
+            (else (nop)))
+          (if
+            (= $kind 2)
+            (then
+              (@let $inner (call $bind $s $at $live (@list.new i32 $slot))
+                (@let $out
+                  (call $step $s (@list.get i32 $children 0) $inner $loops (+ $depth 1))
+                  (block
+                    (if
+                      (&&
+                        (struct.get $Eval $normal $out)
+                        (call $contains (struct.get $Eval $live $out) $slot))
+                      (then (call $bad $s $at 3))
+                      (else (nop)))
+                    (return $out))))
+            )
+            (else (nop)))
+          (if
+            (= $kind 3)
+            (then
+              (@let $out (struct.new $Eval $live 1)
+                (@loop $seq
+                  (bind $i i32 0)
+                  (bind $state (ref $Eval) $out)
+                  (if
+                    (&&
+                      (< $i (@list.len i32 $children))
+                      (struct.get $Eval $normal $state))
+                    (then
+                      (@recur $seq
+                        (+ $i 1)
+                        (call $step $s
+                          (@list.get i32 $children $i)
+                          (struct.get $Eval $live $state)
+                          $loops
+                          (+ $depth 1))))
+                    (else (return $state))))
+              ))
+            (else (nop)))
+          (if
+            (= $kind 4)
+            (then (return (call $branch $s $at $children $live $loops (+ $depth 1))))
+            (else (nop)))
+          (if
+            (= $kind 5)
+            (then
+              (@let
+                (($ids (struct.get $ownership-node $slots $n))
+                 ($inner (call $bind $s $at $live $ids))
+                 ($out
+                   (call $step $s
+                     (@list.get i32 $children 0)
+                     $inner
+                     (struct.new $Frame $live $loops)
+                     (+ $depth 1))))
+                (block
+                  (if
+                    (struct.get $Eval $normal $out)
+                    (then
+                      (@for-each $id $ids
+                        (if
+                          (call $contains (struct.get $Eval $live $out) $id)
+                          (then (call $bad $s $at 3))
+                          (else (nop))))
+                    )
+                    (else (nop)))
+                  (return $out))))
+            (else (nop)))
+          (if
+            (= $kind 6)
+            (then
+              (block
+                (if
+                  (ref.is_null $loops)
+                  (then (call $bad $s $at 5))
+                  (else
+                    (if
+                      (i32.eqz
+                        (call $equal $live
+                          (struct.get $Frame $outer (ref.as_non_null $loops))))
+                      (then (call $bad $s $at 5))
+                      (else (nop))))
+                )
+                (return (struct.new $Eval $live 0))))
+            (else (nop)))
+          (if (!= (@list.len i32 $live) 0) (then (call $bad $s $at 3)) (else (nop)))
+          (struct.new $Eval $live 0))))
+  )
+
+  (func $branch
+    (param $s (ref $Work))
+    (param $at i32)
+    (param $children $list<i32>)
+    (param $live $list<i32>)
+    (param $loops (ref null $Frame))
+    (param $depth i32)
+    (result (ref $Eval))
+    (@effect reads writes allocates)
+    (@let $out (struct.new $Join (ref.null $Eval))
+      (block
+        (result (ref $Eval))
+        (@for-each $child $children
+          (@let $arm (call $step $s $child $live $loops $depth)
+            (if
+              (struct.get $Eval $normal $arm)
+              (then
+                (if
+                  (ref.is_null (struct.get $Join $value $out))
+                  (then (struct.set $Join $value $out $arm))
+                  (else
+                    (if
+                      (i32.eqz
+                        (call $equal
+                          (struct.get $Eval $live
+                            (ref.as_non_null (struct.get $Join $value $out)))
+                          (struct.get $Eval $live $arm)))
+                      (then (call $bad $s $at 4))
+                      (else (nop))))
+                ))
+              (else (nop))))
+        )
+        (if
+          (result (ref $Eval))
+          (ref.is_null (struct.get $Join $value $out))
+          (then (struct.new $Eval $live 0))
+          (else (ref.as_non_null (struct.get $Join $value $out))))
+      )))
+
+  (func $shape
+    (param $n (ref $ownership-node))
+    (param $at i32)
+    (result i32)
+    (@effect pure)
+    (@let
+      (($kind (struct.get $ownership-node $kind $n))
+       ($slot (struct.get $ownership-node $slot $n))
+       ($children (struct.get $ownership-node $children $n))
+       ($count (@list.len i32 $children)))
+      (block
+        (result i32)
+        (if (|| (< $kind 0) (> $kind 7)) (then (return 0)) (else (nop)))
+        (if
+          (||
+            (< (struct.get $ownership-node $start $n) 0)
+            (<
+              (struct.get $ownership-node $end $n)
+              (struct.get $ownership-node $start $n)))
+          (then (return 0))
+          (else (nop)))
+        (if
+          (|| (= $kind 1) (= $kind 2))
+          (then (if (|| (< $slot 0) (>= $slot 4096)) (then (return 0)) (else (nop))))
+          (else (if (!= $slot -1) (then (return 0)) (else (nop))))
+        )
+        (if
+          (&&
+            (!= $kind 5)
+            (!= (@list.len i32 (struct.get $ownership-node $slots $n)) 0))
+          (then (return 0))
+          (else (nop)))
+        (if
+          (|| (= $kind 2) (= $kind 5))
+          (then (if (!= $count 1) (then (return 0)) (else (nop))))
+          (else
+            (if
+              (= $kind 4)
+              (then (if (= $count 0) (then (return 0)) (else (nop))))
+              (else (if (&& (!= $kind 3) (!= $count 0)) (then (return 0)) (else (nop))))
+            )))
+        (@for-each $child $children
+          (if (|| (< $child 0) (>= $child $at)) (then (return 0)) (else (nop))))
+        1)))
+
+  (func $ownership.certify
+    (param $nodes $list<(ref $ownership-node)>)
+    (param $root i32)
+    (param $inputs $list<i32>)
+    (result $result<(ref $ownership-proof), (ref $ownership-error)>)
+    (@effect reads writes allocates)
+    (@let $s (struct.new $Work $nodes 1048576 (ref.null $ownership-error))
+      (block
+        (result $result<(ref $ownership-proof), (ref $ownership-error)>)
+        (if
+          (||
+            (|| (< $root 0) (>= $root (@list.len (ref $ownership-node) $nodes)))
+            (||
+              (> (@list.len (ref $ownership-node) $nodes) 262144)
+              (> (@list.len i32 $inputs) 4096)))
+          (then (return (@result.err (struct.new $ownership-error -1 6))))
+          (else (nop)))
+        (@for $i
+          (bind $i i32 0)
+          (while (< $i (@list.len (ref $ownership-node) $nodes)))
+          (step (+ $i 1))
+          (if
+            (i32.eqz (call $shape (@list.get (ref $ownership-node) $nodes $i) $i))
+            (then (return (@result.err (struct.new $ownership-error $i 6))))
+            (else (nop))))
+        (@let
+          (($live (call $bind $s -1 (@list.new i32) $inputs))
+           ($out (call $step $s $root $live (ref.null $Frame) 0)))
+          (block
+            (result $result<(ref $ownership-proof), (ref $ownership-error)>)
+            (if
+              (&&
+                (struct.get $Eval $normal $out)
+                (!= (@list.len i32 (struct.get $Eval $live $out)) 0))
+              (then (call $bad $s $root 3))
+              (else (nop)))
+            (if
+              (result $result<(ref $ownership-proof), (ref $ownership-error)>)
+              (ref.is_null (struct.get $Work $error $s))
+              (then (@result.ok (struct.new $ownership-proof $nodes $root $inputs)))
+              (else (@result.err (ref.as_non_null (struct.get $Work $error $s))))
+            ))))
+    ))
+
+  (func $ownership.validate
+    (param $nodes $list<(ref $ownership-node)>)
+    (param $root i32)
+    (param $inputs $list<i32>)
+    (result $result<i32, (ref $ownership-error)>)
+    (@effect reads writes allocates)
+    (@match (call $ownership.certify $nodes $root $inputs)
+      (@case err ($error) (@result.err $error))
+      (@case ok ($proof) (@result.ok (@list.len (ref $ownership-node) $nodes))))
+  ))

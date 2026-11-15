@@ -1,0 +1,460 @@
+(module
+  (@use "walz:core"
+    (type $bytes)
+    (type $string)
+    (type $option)
+    (type $list)
+    (type $result)
+    (type $bytes-builder)
+    (type $list-builder)
+    (func $bytes-builder.new)
+    (func $bytes-builder.byte)
+    (func $bytes-builder.finish)
+    (func $list-builder.new)
+    (func $list-builder.push)
+    (func $list-builder.finish))
+  (@use "../../walz/frontend/tree.walz" (type $project-error) (type $source-file))
+  (@use "../../walz/frontend/resource-project.walz"
+    (func $resource-project.check)
+    (func $resource-project.check-hosts))
+  (@use "../../walz/frontend/resource-source.walz"
+    (type $resource-binding)
+    (type $resource-contract-path)
+    (type $resource-source-report)
+    (type $resource-host-path)
+    (type $resource-host-contract)
+    (func $resource-source.check)
+    (func $resource-source.check-hosts)
+    (func $resource-source.report))
+  (@use "../../walz/checker/resource-loans.walz"
+    (type $resource-loan-event)
+    (type $resource-loan-output))
+  (@type.alias $Output $result<(ref $resource-source-report),(ref $project-error)>)
+  (func $buffer-new
+    (export "buffer-new")
+    (param $n i32)
+    (result (ref $bytes-builder))
+    (@effect allocates)
+    (call $bytes-builder.new $n))
+
+  (func $buffer-push
+    (export "buffer-push")
+    (param $b (ref $bytes-builder))
+    (param $n i32)
+    (@effect reads writes allocates)
+    (call $bytes-builder.byte $b $n))
+
+  (func $buffer-finish
+    (export "buffer-finish")
+    (param $b (ref $bytes-builder))
+    (result $bytes)
+    (@effect reads allocates)
+    (call $bytes-builder.finish $b))
+
+  (func $bytes-len
+    (export "bytes-len")
+    (param $b $bytes)
+    (result i32)
+    (@effect pure)
+    (@bytes.len $b))
+
+  (func $bytes-at
+    (export "bytes-at")
+    (param $b $bytes)
+    (param $i i32)
+    (result i32)
+    (@effect pure)
+    (@bytes.get $b $i))
+
+  (func $modes-new
+    (export "modes-new")
+    (result (ref $list-builder<i32>))
+    (@effect allocates)
+    (call $list-builder.new<i32>))
+
+  (func $modes-push
+    (export "modes-push")
+    (param $b (ref $list-builder<i32>))
+    (param $v i32)
+    (@effect reads writes allocates)
+    (call $list-builder.push<i32> $b $v))
+
+  (func $policies-new
+    (export "policies-new")
+    (result (ref $list-builder<(ref $resource-binding)>))
+    (@effect allocates)
+    (call $list-builder.new<(ref $resource-binding)>))
+
+  (func $policies-push
+    (export "policies-push")
+    (param $b (ref $list-builder<(ref $resource-binding)>))
+    (param $module $bytes)
+    (param $name $bytes)
+    (param $identity $bytes)
+    (param $op i32)
+    (param $modes (ref $list-builder<i32>))
+    (param $result i32)
+    (param $suspends i32)
+    (@effect reads writes allocates)
+    (call $list-builder.push<(ref $resource-binding)> $b
+      (struct.new $resource-binding
+        $module
+        $name
+        $identity
+        $op
+        (call $list-builder.finish<i32> $modes)
+        $result
+        $suspends)))
+
+  (func $check
+    (export "check")
+    (param $source $bytes)
+    (param $p (ref $list-builder<(ref $resource-binding)>))
+    (result $Output)
+    (@effect reads writes allocates)
+    (@match
+      (call $resource-source.check $source (call $list-builder.finish<(ref $resource-binding)> $p))
+      (@case ok ($x) (@result.ok (call $resource-source.report $x)))
+      (@case err ($e) (@result.err $e))))
+
+  (func $files-new
+    (export "files-new")
+    (result (ref $list-builder<(ref $source-file)>))
+    (@effect allocates)
+    (call $list-builder.new<(ref $source-file)>))
+
+  (func $files-push
+    (export "files-push")
+    (param $b (ref $list-builder<(ref $source-file)>))
+    (param $path $bytes)
+    (param $source $bytes)
+    (result i32)
+    (@effect reads writes allocates)
+    (block
+      (result i32)
+      (@match (@string.from-bytes $path)
+        (@case none () (return 0))
+        (@case some ($name)
+          (call $list-builder.push<(ref $source-file)> $b
+            (struct.new $source-file $name $source))))
+      1))
+
+  (func $check-project
+    (export "check-project")
+    (param $files (ref $list-builder<(ref $source-file)>))
+    (param $p (ref $list-builder<(ref $resource-binding)>))
+    (result $Output)
+    (@effect reads writes allocates)
+    (@match
+      (call $resource-project.check (call $list-builder.finish<(ref $source-file)> $files) (call $list-builder.finish<(ref $resource-binding)> $p))
+      (@case ok ($x) (@result.ok (call $resource-source.report $x)))
+      (@case err ($e) (@result.err $e))))
+
+  (func $host-events-new
+    (export "host-events-new")
+    (result (ref $list-builder<(ref $resource-loan-event)>))
+    (@effect allocates)
+    (call $list-builder.new<(ref $resource-loan-event)>))
+
+  (func $host-events-push
+    (export "host-events-push")
+    (param $b (ref $list-builder<(ref $resource-loan-event)>))
+    (param $op i32)
+    (param $a i32)
+    (param $v i32)
+    (param $c i32)
+    (param $start i32)
+    (param $end i32)
+    (@effect reads writes allocates)
+    (call $list-builder.push<(ref $resource-loan-event)> $b
+      (struct.new $resource-loan-event $op $a $v $c $start $end)))
+
+  (func $host-paths-new
+    (export "host-paths-new")
+    (result (ref $list-builder<(ref $resource-host-path)>))
+    (@effect allocates)
+    (call $list-builder.new<(ref $resource-host-path)>))
+
+  (func $host-paths-push
+    (export "host-paths-push")
+    (param $b (ref $list-builder<(ref $resource-host-path)>))
+    (param $kind i32)
+    (param $events (ref $list-builder<(ref $resource-loan-event)>))
+    (@effect reads writes allocates)
+    (call $list-builder.push<(ref $resource-host-path)> $b
+      (struct.new $resource-host-path
+        $kind
+        (call $list-builder.finish<(ref $resource-loan-event)> $events))))
+
+  (func $hosts-new
+    (export "hosts-new")
+    (result (ref $list-builder<(ref $resource-host-contract)>))
+    (@effect allocates)
+    (call $list-builder.new<(ref $resource-host-contract)>))
+
+  (func $hosts-push
+    (export "hosts-push")
+    (param $b (ref $list-builder<(ref $resource-host-contract)>))
+    (param $module $bytes)
+    (param $name $bytes)
+    (param $abi i32)
+    (param $paths (ref $list-builder<(ref $resource-host-path)>))
+    (@effect reads writes allocates)
+    (call $list-builder.push<(ref $resource-host-contract)> $b
+      (struct.new $resource-host-contract
+        $module
+        $name
+        $abi
+        (call $list-builder.finish<(ref $resource-host-path)> $paths))))
+
+  (func $check-hosts
+    (export "check-hosts")
+    (param $source $bytes)
+    (param $policies (ref $list-builder<(ref $resource-binding)>))
+    (param $hosts (ref $list-builder<(ref $resource-host-contract)>))
+    (result $Output)
+    (@effect reads writes allocates)
+    (@match
+      (call $resource-source.check-hosts $source (call $list-builder.finish<(ref $resource-binding)> $policies) (call $list-builder.finish<(ref $resource-host-contract)> $hosts))
+      (@case ok ($p) (@result.ok (call $resource-source.report $p)))
+      (@case err ($e) (@result.err $e))))
+
+  (func $check-project-hosts
+    (export "check-project-hosts")
+    (param $files (ref $list-builder<(ref $source-file)>))
+    (param $policies (ref $list-builder<(ref $resource-binding)>))
+    (param $hosts (ref $list-builder<(ref $resource-host-contract)>))
+    (result $Output)
+    (@effect reads writes allocates)
+    (@match
+      (call $resource-project.check-hosts (call $list-builder.finish<(ref $source-file)> $files) (call $list-builder.finish<(ref $resource-binding)> $policies) (call $list-builder.finish<(ref $resource-host-contract)> $hosts))
+      (@case ok ($p) (@result.ok (call $resource-source.report $p)))
+      (@case err ($e) (@result.err $e))))
+
+  (func $ok
+    (export "output-ok")
+    (param $o $Output)
+    (result i32)
+    (@effect pure)
+    (@match $o
+      (@case ok ($r) 1)
+      (@case err ($e) 0)))
+
+  (func $report
+    (param $o $Output)
+    (result (ref $resource-source-report))
+    (@effect pure)
+    (@match $o
+      (@case ok ($r) $r)
+      (@case err ($e) (unreachable))))
+
+  (func $count
+    (export "path-count")
+    (param $o $Output)
+    (result i32)
+    (@effect pure)
+    (@list.len
+      (ref $resource-contract-path)
+      (struct.get $resource-source-report $paths (call $report $o))))
+
+  (func $functions
+    (export "functions")
+    (param $o $Output)
+    (result i32)
+    (@effect pure)
+    (struct.get $resource-source-report $functions (call $report $o)))
+
+  (func $path
+    (param $o $Output)
+    (param $i i32)
+    (result (ref $resource-contract-path))
+    (@effect pure)
+    (@list.get
+      (ref $resource-contract-path)
+      (struct.get $resource-source-report $paths (call $report $o))
+      $i))
+
+  (func $name
+    (export "path-name")
+    (param $o $Output)
+    (param $i i32)
+    (result $bytes)
+    (@effect pure)
+    (struct.get $resource-contract-path $function (call $path $o $i)))
+
+  (func $events
+    (export "event-count")
+    (param $o $Output)
+    (param $i i32)
+    (result i32)
+    (@effect pure)
+    (@list.len
+      (ref $resource-loan-event)
+      (struct.get $resource-contract-path $events (call $path $o $i))))
+
+  (func $event-op
+    (export "event-op")
+    (param $o $Output)
+    (param $i i32)
+    (param $j i32)
+    (result i32)
+    (@effect pure)
+    (struct.get $resource-loan-event $op
+      (@list.get
+        (ref $resource-loan-event)
+        (struct.get $resource-contract-path $events (call $path $o $i))
+        $j)))
+
+  (func $event-a
+    (export "event-a")
+    (param $o $Output)
+    (param $i i32)
+    (param $j i32)
+    (result i32)
+    (@effect pure)
+    (struct.get $resource-loan-event $a
+      (@list.get
+        (ref $resource-loan-event)
+        (struct.get $resource-contract-path $events (call $path $o $i))
+        $j)))
+
+  (func $event-b
+    (export "event-b")
+    (param $o $Output)
+    (param $i i32)
+    (param $j i32)
+    (result i32)
+    (@effect pure)
+    (struct.get $resource-loan-event $b
+      (@list.get
+        (ref $resource-loan-event)
+        (struct.get $resource-contract-path $events (call $path $o $i))
+        $j)))
+
+  (func $event-c
+    (export "event-c")
+    (param $o $Output)
+    (param $i i32)
+    (param $j i32)
+    (result i32)
+    (@effect pure)
+    (struct.get $resource-loan-event $c
+      (@list.get
+        (ref $resource-loan-event)
+        (struct.get $resource-contract-path $events (call $path $o $i))
+        $j)))
+
+  (func $event-start
+    (export "event-start")
+    (param $o $Output)
+    (param $i i32)
+    (param $j i32)
+    (result i32)
+    (@effect pure)
+    (struct.get $resource-loan-event $start
+      (@list.get
+        (ref $resource-loan-event)
+        (struct.get $resource-contract-path $events (call $path $o $i))
+        $j)))
+
+  (func $event-end
+    (export "event-end")
+    (param $o $Output)
+    (param $i i32)
+    (param $j i32)
+    (result i32)
+    (@effect pure)
+    (struct.get $resource-loan-event $end
+      (@list.get
+        (ref $resource-loan-event)
+        (struct.get $resource-contract-path $events (call $path $o $i))
+        $j)))
+
+  (func $event-file
+    (export "event-file")
+    (param $o $Output)
+    (param $i i32)
+    (param $j i32)
+    (result i32)
+    (@effect pure)
+    (@list.get i32 (struct.get $resource-contract-path $files (call $path $o $i)) $j))
+
+  (func $output-count
+    (export "output-count")
+    (param $o $Output)
+    (param $i i32)
+    (result i32)
+    (@effect pure)
+    (@list.len
+      (ref $resource-loan-output)
+      (struct.get $resource-contract-path $outputs (call $path $o $i))))
+
+  (func $output-field
+    (export "output-field")
+    (param $o $Output)
+    (param $i i32)
+    (param $j i32)
+    (param $field i32)
+    (result i32)
+    (@effect pure)
+    (@let $out
+      (@list.get (ref $resource-loan-output) (struct.get $resource-contract-path $outputs (call $path $o $i)) $j)
+      (if
+        (result i32)
+        $field
+        (then (struct.get $resource-loan-output $identity $out))
+        (else (struct.get $resource-loan-output $owner $out))))
+  )
+
+  (func $path-exception
+    (export "path-exception")
+    (param $o $Output)
+    (param $i i32)
+    (result i32)
+    (@effect pure)
+    (struct.get $resource-contract-path $exception (call $path $o $i)))
+
+  (func $path-completion
+    (export "path-completion")
+    (param $o $Output)
+    (param $i i32)
+    (result i32)
+    (@effect pure)
+    (struct.get $resource-contract-path $completion (call $path $o $i)))
+
+  (func $error-file
+    (export "error-file")
+    (param $o $Output)
+    (result i32)
+    (@effect pure)
+    (@match $o
+      (@case ok ($r) -1)
+      (@case err ($e) (struct.get $project-error $file $e))))
+
+  (func $error-code
+    (export "error-code")
+    (param $o $Output)
+    (result i32)
+    (@effect pure)
+    (@match $o
+      (@case ok ($r) -1)
+      (@case err ($e) (struct.get $project-error $code $e))))
+
+  (func $error-start
+    (export "error-start")
+    (param $o $Output)
+    (result i32)
+    (@effect pure)
+    (@match $o
+      (@case ok ($r) -1)
+      (@case err ($e) (struct.get $project-error $start $e))))
+
+  (func $error-end
+    (export "error-end")
+    (param $o $Output)
+    (result i32)
+    (@effect pure)
+    (@match $o
+      (@case ok ($r) -1)
+      (@case err ($e) (struct.get $project-error $end $e))))
+)

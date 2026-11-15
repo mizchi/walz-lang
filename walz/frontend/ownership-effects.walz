@@ -1,0 +1,345 @@
+(module
+  (@use "walz:core"
+    (type $list)
+    (type $result)
+    (type $list-builder)
+    (func $list-builder.new)
+    (func $list-builder.push)
+    (func $list-builder.finish))
+  (@use "./tree.walz"
+    (type $tree)
+    (type $project-error)
+    (func $tree.at)
+    (func $tree.len)
+    (func $tree.eq)
+    (func $tree.head)
+    (func $tree.error))
+  (@use "./ownership-facts.walz"
+    (type $owner-binding)
+    (func $owner-binding.locals)
+    (func $owner-facts.traps))
+  (@export (type $owner-effects) (func $owner-effects.infer) (func $owner-effects.find))
+  (type $owner-effects
+    (struct
+      (field $decl (ref $tree))
+      (field $tags (mut $list<(ref $tree)>))
+      (field $unknown (mut i32))
+      (field $traps (mut i32))))
+  (type $State
+    (struct
+      (field $root (ref $tree))
+      (field $flows $list<(ref $owner-effects)>)
+      (field $work (mut i32))
+      (field $changed (mut i32))
+      (field $error (mut (ref null $project-error))))
+  )
+  (func $owner-effects.find
+    (param $flows $list<(ref $owner-effects)>)
+    (param $name (ref $tree))
+    (result (ref null $owner-effects))
+    (@effect pure)
+    (block
+      (result (ref null $owner-effects))
+      (@for-each $f $flows
+        (if
+          (call $tree.eq $name (call $tree.at (struct.get $owner-effects $decl $f) 1))
+          (then (return $f))
+          (else (nop))))
+      (ref.null $owner-effects)))
+
+  (func $contains
+    (param $xs $list<(ref $tree)>)
+    (param $n (ref $tree))
+    (result i32)
+    (@effect pure)
+    (block
+      (result i32)
+      (@for-each $x $xs
+        (if (call $tree.eq $x $n) (then (return 1)) (else (nop))))
+      0))
+
+  (func $charge
+    (param $s (ref $State))
+    (param $n (ref $tree))
+    (param $cost i32)
+    (@effect reads writes allocates)
+    (block
+      (struct.set $State $work $s (+ (struct.get $State $work $s) $cost))
+      (if
+        (> (struct.get $State $work $s) 1048576)
+        (then
+          (if
+            (ref.is_null (struct.get $State $error $s))
+            (then (struct.set $State $error $s (call $tree.error $n 150)))
+            (else (nop))))
+        (else (nop))))
+  )
+
+  (func $add
+    (param $s (ref $State))
+    (param $f (ref $owner-effects))
+    (param $tag (ref $tree))
+    (param $handled $list<(ref $tree)>)
+    (param $all i32)
+    (@effect reads writes allocates)
+    (block
+      (call $charge $s $tag
+        (+ 1
+          (+
+            (@list.len (ref $tree) $handled)
+            (@list.len (ref $tree) (struct.get $owner-effects $tags $f))))
+      )
+      (if
+        (i32.eqz (ref.is_null (struct.get $State $error $s)))
+        (then (return))
+        (else (nop)))
+      (if
+        (&&
+          (i32.eqz $all)
+          (&&
+            (i32.eqz (call $contains $handled $tag))
+            (i32.eqz (call $contains (struct.get $owner-effects $tags $f) $tag))))
+        (then
+          (@let $b (call $list-builder.new<(ref $tree)>)
+            (block
+              (@for-each $x (struct.get $owner-effects $tags $f)
+                (call $list-builder.push<(ref $tree)> $b $x))
+              (call $list-builder.push<(ref $tree)> $b $tag)
+              (struct.set $owner-effects $tags $f
+                (call $list-builder.finish<(ref $tree)> $b))
+              (struct.set $State $changed $s 1))))
+        (else (nop))))
+  )
+
+  (func $trap
+    (param $s (ref $State))
+    (param $f (ref $owner-effects))
+    (@effect reads writes)
+    (if
+      (i32.eqz (struct.get $owner-effects $traps $f))
+      (then
+        (block
+          (struct.set $owner-effects $traps $f 1)
+          (struct.set $State $changed $s 1)))
+      (else (nop))))
+
+  (func $scan
+    (param $s (ref $State))
+    (param $f (ref $owner-effects))
+    (param $n (ref $tree))
+    (param $handled $list<(ref $tree)>)
+    (param $all i32)
+    (param $env (ref null $owner-binding))
+    (param $depth i32)
+    (@effect reads writes allocates)
+    (block
+      (call $charge $s $n 1)
+      (if
+        (> $depth 128)
+        (then (struct.set $State $error $s (call $tree.error $n 150)))
+        (else (nop)))
+      (if
+        (i32.eqz (ref.is_null (struct.get $State $error $s)))
+        (then (return))
+        (else (nop)))
+      (if
+        (call $owner-facts.traps (struct.get $State $root $s) $n $env)
+        (then (call $trap $s $f))
+        (else (nop)))
+      (if
+        (call $tree.head $n "@let")
+        (then
+          (block
+            (call $scan $s $f (call $tree.at $n 3) $handled $all $env (+ $depth 1))
+            (call $scan $s $f
+              (call $tree.at $n 4)
+              $handled
+              $all
+              (struct.new $owner-binding
+                (call $tree.at $n 1)
+                (call $tree.at (call $tree.at $n 2) 1)
+                -1
+                $env)
+              (+ $depth 1))
+            (return)))
+        (else (nop)))
+      (if
+        (call $tree.head $n "@loop")
+        (then
+          (block
+            (@loop $binds
+              (bind $i i32 2)
+              (bind $inner (ref null $owner-binding) $env)
+              (if
+                (< $i (call $tree.len $n))
+                (then
+                  (@let $b (call $tree.at $n $i)
+                    (if
+                      (call $tree.head $b "bind")
+                      (then
+                        (block
+                          (call $scan $s $f
+                            (call $tree.at $b 3)
+                            $handled
+                            $all
+                            $env
+                            (+ $depth 1))
+                          (@recur $binds
+                            (+ $i 1)
+                            (struct.new $owner-binding
+                              (call $tree.at $b 1)
+                              (call $tree.at $b 2)
+                              -1
+                              $inner))))
+                      (else
+                        (block
+                          (call $scan $s $f $b $handled $all $inner (+ $depth 1))
+                          (@recur $binds (+ $i 1) $inner))))
+                  ))
+                (else (nop))))
+            (return)))
+        (else (nop)))
+      (if
+        (call $tree.head $n "throw")
+        (then (call $add $s $f (call $tree.at $n 1) $handled $all))
+        (else (nop)))
+      (if
+        (&&
+          (call $tree.head $n "throw_ref")
+          (&& (i32.eqz $all) (i32.eqz (struct.get $owner-effects $unknown $f))))
+        (then
+          (block
+            (struct.set $owner-effects $unknown $f 1)
+            (struct.set $State $changed $s 1)))
+        (else (nop)))
+      (if
+        (call $tree.head $n "call")
+        (then
+          (@let $callee
+            (call $owner-effects.find (struct.get $State $flows $s) (call $tree.at $n 1))
+            (if
+              (ref.is_null $callee)
+              (then (nop))
+              (else
+                (@let $c (ref.as_non_null $callee)
+                  (block
+                    (if
+                      (struct.get $owner-effects $traps $c)
+                      (then (call $trap $s $f))
+                      (else (nop)))
+                    (@for-each $tag (struct.get $owner-effects $tags $c)
+                      (call $add $s $f $tag $handled $all))
+                    (if
+                      (&&
+                        (struct.get $owner-effects $unknown $c)
+                        (&&
+                          (i32.eqz $all)
+                          (i32.eqz (struct.get $owner-effects $unknown $f))))
+                      (then
+                        (block
+                          (struct.set $owner-effects $unknown $f 1)
+                          (struct.set $State $changed $s 1)))
+                      (else (nop))))
+                ))))
+        )
+        (else (nop)))
+      (if
+        (call $tree.head $n "try_table")
+        (then
+          (@let $b (call $list-builder.new<(ref $tree)>)
+            (block
+              (@for-each $tag $handled
+                (call $list-builder.push<(ref $tree)> $b $tag))
+              (@for-each $clause (struct.get $tree $items $n)
+                (if
+                  (||
+                    (call $tree.head $clause "catch")
+                    (call $tree.head $clause "catch_ref"))
+                  (then
+                    (call $list-builder.push<(ref $tree)> $b (call $tree.at $clause 1)))
+                  (else (nop))))
+              (@let $tags (call $list-builder.finish<(ref $tree)> $b)
+                (@let $any
+                  (@loop $clauses
+                    (bind $i i32 1)
+                    (result i32)
+                    (if
+                      (result i32)
+                      (= $i (call $tree.len $n))
+                      (then $all)
+                      (else
+                        (if
+                          (result i32)
+                          (||
+                            (call $tree.head (call $tree.at $n $i) "catch_all")
+                            (call $tree.head (call $tree.at $n $i) "catch_all_ref"))
+                          (then 1)
+                          (else (@recur $clauses (+ $i 1))))
+                      )))
+                  (@for $children
+                    (bind $i i32 1)
+                    (while (< $i (call $tree.len $n)))
+                    (step (+ $i 1))
+                    (call $scan $s $f
+                      (call $tree.at $n $i)
+                      $tags
+                      $any
+                      $env
+                      (+ $depth 1))))
+              )
+              (return))))
+        (else (nop)))
+      (@for-each $x (struct.get $tree $items $n)
+        (call $scan $s $f $x $handled $all $env (+ $depth 1))))
+  )
+
+  (func $owner-effects.infer
+    (param $root (ref $tree))
+    (result $result<$list<(ref $owner-effects)>,(ref $project-error)>)
+    (@effect reads writes allocates)
+    (@let $b (call $list-builder.new<(ref $owner-effects)>)
+      (block
+        (result $result<$list<(ref $owner-effects)>,(ref $project-error)>)
+        (@for-each $d (struct.get $tree $items $root)
+          (if
+            (call $tree.head $d "func")
+            (then
+              (call $list-builder.push<(ref $owner-effects)> $b
+                (struct.new $owner-effects $d (@list.new (ref $tree)) 0 0)))
+            (else (nop))))
+        (@let
+          (($flows (call $list-builder.finish<(ref $owner-effects)> $b))
+           ($s (struct.new $State $root $flows 0 0 (ref.null $project-error))))
+          (block
+            (result $result<$list<(ref $owner-effects)>,(ref $project-error)>)
+            (if
+              (> (@list.len (ref $owner-effects) $flows) 1024)
+              (then (return (@result.err (call $tree.error $root 150))))
+              (else (nop)))
+            (@loop $fixed
+              (bind $round i32 0)
+              (block
+                (struct.set $State $changed $s 0)
+                (@for-each $f $flows
+                  (call $scan $s $f
+                    (struct.get $owner-effects $decl $f)
+                    (@list.new (ref $tree))
+                    0
+                    (call $owner-binding.locals (struct.get $owner-effects $decl $f))
+                    0))
+                (if
+                  (&&
+                    (struct.get $State $changed $s)
+                    (&&
+                      (< $round (@list.len (ref $owner-effects) $flows))
+                      (ref.is_null (struct.get $State $error $s))))
+                  (then (@recur $fixed (+ $round 1)))
+                  (else (nop))))
+            )
+            (if
+              (result $result<$list<(ref $owner-effects)>,(ref $project-error)>)
+              (ref.is_null (struct.get $State $error $s))
+              (then (@result.ok $flows))
+              (else (@result.err (ref.as_non_null (struct.get $State $error $s))))
+            ))))
+    )))

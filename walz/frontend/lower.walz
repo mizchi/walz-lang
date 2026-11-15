@@ -40,6 +40,7 @@
     (func $t6))
   (@use "./tree.walz" (func $tree.occurs))
   (@use "../parser/number.walz" (func $number.i32))
+  (@use "./loop-syntax.walz" (func $loop.for))
   (@export (func $lower.run))
   (type $Var
     (struct
@@ -320,63 +321,9 @@
     (param $env (ref null $Var))
     (result (ref $tree))
     (@effect reads writes allocates)
-    (@let
-      (($parts (call $list-builder.new<(ref $tree)>))
-       ($steps (call $list-builder.new<(ref $tree)>)))
-      (block
-        (result (ref $tree))
-        (call $list-builder.push<(ref $tree)> $parts (call $tree.at $n 1))
-        (call $list-builder.push<(ref $tree)> $steps (call $tree.at $n 1))
-        (@loop $binds
-          (bind $i i32 2)
-          (result (ref $tree))
-          (if
-            (result (ref $tree))
-            (call $tree.head (call $tree.at $n $i) "bind")
-            (then
-              (block
-                (result (ref $tree))
-                (call $list-builder.push<(ref $tree)> $parts (call $tree.at $n $i))
-                (@recur $binds (+ $i 1))))
-            (else
-              (@let
-                (($while (call $tree.at $n $i))
-                 ($step (call $tree.at $n (+ $i 1)))
-                 ($body (call $tree.at $n (+ $i 2))))
-                (block
-                  (result (ref $tree))
-                  (if
-                    (||
-                      (i32.eqz (call $tree.head $while "while"))
-                      (||
-                        (i32.eqz (call $tree.head $step "step"))
-                        (||
-                          (!= (call $tree.len $n) (+ $i 3))
-                          (!= (call $tree.len $step) (- $i 1))))
-                    )
-                    (then (call $fail $s $n 205))
-                    (else (nop)))
-                  (@for $j
-                    (bind $j i32 1)
-                    (while (< $j (call $tree.len $step)))
-                    (step (+ $j 1))
-                    (call $list-builder.push<(ref $tree)> $steps
-                      (call $tree.at $step $j)))
-                  (call $list-builder.push<(ref $tree)> $parts
-                    (call $t3 $n "if"
-                      (call $tree.at $while 1)
-                      (call $t1 $n "then"
-                        (call $t2 $n "block" $body
-                          (call $tree.form $n "@recur"
-                            (call $list-builder.finish<(ref $tree)> $steps))))
-                      (call $t1 $n "else" (call $t0 $n "nop"))))
-                  (call $loop $s
-                    (call $tree.form $n "@loop"
-                      (call $list-builder.finish<(ref $tree)> $parts))
-                    $env))))
-          ))))
-  )
-
+    (@match (call $loop.for $n)
+      (@case err ($error) (block (result (ref $tree)) (call $fail $s $n 205) $n))
+      (@case ok ($expanded) (call $loop $s $expanded $env))))
   ;; In folded if syntax a bare name followed by `then` is the condition,
   ;; while a label precedes a result clause or an explicit condition operand.
   (func $control-label
@@ -384,12 +331,21 @@
     (param $i i32)
     (result i32)
     (@effect allocates)
-    (&& (= $i 1)
-      (&& (call $tree.is-name (call $tree.at $n 1))
-        (|| (call $tree.head $n "block")
-          (|| (call $tree.head $n "loop")
-            (&& (call $tree.head $n "if")
-              (i32.eqz (call $tree.head (call $tree.at $n 2) "then"))))))))
+    (&&
+      (= $i 1)
+      (&&
+        (call $tree.is-name (call $tree.at $n 1))
+        (||
+          (call $tree.head $n "block")
+          (||
+            (call $tree.head $n "try_table")
+            (||
+              (call $tree.head $n "loop")
+              (&&
+                (call $tree.head $n "if")
+                (i32.eqz (call $tree.head (call $tree.at $n 2) "then"))))
+          ))))
+  )
 
   (func $expr-body
     (param $s (ref $State))
@@ -410,25 +366,63 @@
             (i32.eqz (ref.is_null (struct.get $State $error $s)))
             (then (return $n))
             (else (nop)))
+          (if
+            (||
+              (call $tree.head $n "catch")
+              (||
+                (call $tree.head $n "catch_ref")
+                (||
+                  (call $tree.head $n "catch_all")
+                  (call $tree.head $n "catch_all_ref"))))
+            (then (return $n))
+            (else (nop)))
+          (if
+            (call $tree.head $n "throw")
+            (then
+              (@let $b (call $list-builder.new<(ref $tree)>)
+                (block
+                  (call $list-builder.push<(ref $tree)> $b (call $tree.at $n 1))
+                  (@for $args
+                    (bind $i i32 2)
+                    (while (< $i (call $tree.len $n)))
+                    (step (+ $i 1))
+                    (call $list-builder.push<(ref $tree)> $b
+                      (call $expr $s (call $tree.at $n $i) $env $loop 0)))
+                  (return
+                    (call $tree.form $n "throw"
+                      (call $list-builder.finish<(ref $tree)> $b))))
+              ))
+            (else (nop)))
           ;; Only this operand is ambiguous with a WAT label. Keep other
           ;; shorthand locals compact instead of adding local.get nodes to all
           ;; operands (the independent checker already resolves those).
           (if
-            (&& (call $tree.head $n "if")
-              (&& (call $tree.is-name (call $tree.at $n 1))
-                (&& (call $tree.head (call $tree.at $n 2) "then")
-                  (|| (= (call $tree.len $n) 3) (= (call $tree.len $n) 4)))))
+            (&&
+              (call $tree.head $n "if")
+              (&&
+                (call $tree.is-name (call $tree.at $n 1))
+                (&&
+                  (call $tree.head (call $tree.at $n 2) "then")
+                  (|| (= (call $tree.len $n) 3) (= (call $tree.len $n) 4))))
+            )
             (then
               (return
                 (call $expr-body $s
-                  (if (result (ref $tree)) (= (call $tree.len $n) 3)
-                    (then (call $t2 $n "if"
-                      (call $t1 (call $tree.at $n 1) "local.get" (call $tree.at $n 1))
-                      (call $tree.at $n 2)))
-                    (else (call $t3 $n "if"
-                      (call $t1 (call $tree.at $n 1) "local.get" (call $tree.at $n 1))
-                      (call $tree.at $n 2) (call $tree.at $n 3))))
-                  $env $loop $tail)))
+                  (if
+                    (result (ref $tree))
+                    (= (call $tree.len $n) 3)
+                    (then
+                      (call $t2 $n "if"
+                        (call $t1 (call $tree.at $n 1) "local.get" (call $tree.at $n 1))
+                        (call $tree.at $n 2)))
+                    (else
+                      (call $t3 $n "if"
+                        (call $t1 (call $tree.at $n 1) "local.get" (call $tree.at $n 1))
+                        (call $tree.at $n 2)
+                        (call $tree.at $n 3))))
+                  $env
+                  $loop
+                  $tail)))
             (else (nop)))
           (if
             (||

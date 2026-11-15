@@ -6,7 +6,7 @@
     (type $field-ir)
     (type $function-ir)
     (type $instruction-ir))
-  (@export (func $gc-effects.validate))
+  (@export (func $gc-effects.validate) (func $gc-effects.validate-imports))
   (type $Flags (array (mut i32)))
   ;; A complete bit set is required now that annotations bound individual effects.
   (func $one
@@ -19,6 +19,7 @@
        ($imm (struct.get $instruction-ir $immediate $n)))
       (block
         (result i32)
+        (if (|| (= $op 8) (= $op 10)) (then (return 16)) (else (nop)))
         (if
           (|| (|| (= $op 261) (= $op 270)) (|| (= $op 272) (= $op 273)))
           (then (return 2))
@@ -138,6 +139,15 @@
     (param $defs $list<(ref $gc-type-ir)>)
     (param $functions $list<(ref $function-ir)>)
     (param $claims $list<i32>)
+    (result $result<i32,(ref $diagnostic)>)
+    (@effect reads writes allocates)
+    (call $gc-effects.validate-imports $defs $functions $claims 0))
+
+  (func $gc-effects.validate-imports
+    (param $defs $list<(ref $gc-type-ir)>)
+    (param $functions $list<(ref $function-ir)>)
+    (param $claims $list<i32>)
+    (param $imports i32)
     (result $result<i32, (ref $diagnostic)>)
     (@effect reads writes allocates)
     (block
@@ -151,7 +161,12 @@
             (while (< $i (@list.len (ref $function-ir) $functions)))
             (step (+ $i 1))
             (array.set $Flags $flags $i
-              (call $direct $defs (@list.get (ref $function-ir) $functions $i))))
+              (if
+                (result i32)
+                (< $i $imports)
+                (then 8)
+                (else (call $direct $defs (@list.get (ref $function-ir) $functions $i))))
+            ))
           (@loop $fixed
             (bind $round i32 0)
             (if

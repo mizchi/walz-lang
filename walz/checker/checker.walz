@@ -32,6 +32,10 @@
     (type $function-ir)
     (type $instruction-ir)
     (type $export-ir)
+    (type $import-ir)
+    (type $tag-ir)
+    (type $catch-ir)
+    (type $try-ir)
     (func $ir.value-type))
   (@use "./stack.walz" (func $stack.validate))
   (@use "./operators.walz"
@@ -58,8 +62,13 @@
     (func $types.field))
   (@use "./gc-types.walz" (func $gc.value-valid) (func $gc.subtype))
   (@use "./gc-operators.walz" (func $gc-op.code))
-  (@use "./stack.walz" (func $stack.validate-gc))
-  (@use "./gc-effects.walz" (func $gc-effects.validate))
+  (@use "./stack.walz"
+    (func $stack.validate-gc)
+    (func $stack.validate-gc-imports)
+    (func $stack.validate-exceptions))
+  (@use "./exceptions.walz" (func $exceptions.validate))
+  (@use "./imports.walz" (func $imports.validate))
+  (@use "./gc-effects.walz" (func $gc-effects.validate-imports))
   (@export
     (opaque $module-ir)
     (func $checker.check)
@@ -67,12 +76,23 @@
     (func $module-ir.functions)
     (func $module-ir.exports)
     (func $module-ir.types)
-    (func $checker.validate-gc))
+    (func $checker.validate-gc)
+    (func $checker.validate-gc-imports)
+    (func $module-ir.imports)
+    (func $module-ir.tags)
+    (func $module-ir.tables)
+    (func $module-ir.tag-exports)
+    (func $checker.validate-exceptions))
   (type $module-ir
     (struct
       (field $types $list<(ref $gc-type-ir)>)
       (field $functions $list<(ref $function-ir)>)
-      (field $exports $list<(ref $export-ir)>)))
+      (field $exports $list<(ref $export-ir)>)
+      (field $imports $list<(ref $import-ir)>)
+      (field $tags $list<(ref $tag-ir)>)
+      (field $tables $list<(ref $try-ir)>)
+      (field $tag-exports $list<(ref $export-ir)>)))
+  (type $Tag (struct (field $name (ref null $node)) (field $ir (ref $tag-ir))))
   (type $Variable (struct (field $name (ref null $node)) (field $type i32)))
   (type $Decl
     (struct
@@ -88,8 +108,11 @@
       (field $gc (mut (ref null $type-env)))
       (field $nodes $list<(ref $node)>)
       (field $decls (mut $list<(ref $Decl)>))
-      (field $error (mut (ref null $diagnostic))))
-  )
+      (field $error (mut (ref null $diagnostic)))
+      (field $imports (ref $list-builder<(ref $import-ir)>))
+      (field $tags (mut $list<(ref $Tag)>))
+      (field $tables (ref $list-builder<(ref $try-ir)>))
+      (field $tag-exports (ref $list-builder<(ref $export-ir)>))))
   (type $Signature
     (struct
       (field $params (ref $list-builder<(ref $Variable)>))
@@ -141,16 +164,87 @@
     (@effect reads writes allocates)
     (call $checker.validate-gc (@list.new (ref $gc-type-ir)) $functions $exports))
 
+  (func $module-ir.imports
+    (param $m (ref $module-ir))
+    (result $list<(ref $import-ir)>)
+    (@effect pure)
+    (struct.get $module-ir $imports $m))
+
   (func $checker.validate-gc
     (param $types $list<(ref $gc-type-ir)>)
     (param $functions $list<(ref $function-ir)>)
     (param $exports $list<(ref $export-ir)>)
-    (result $result<(ref $module-ir), (ref $diagnostic)>)
+    (result $result<(ref $module-ir),(ref $diagnostic)>)
     (@effect reads writes allocates)
-    (@match (call $stack.validate-gc $types $functions $exports)
-      (@case err ($e) (@result.err $e))
-      (@case ok ($n) (@result.ok (struct.new $module-ir $types $functions $exports))))
-  )
+    (call $checker.validate-gc-imports $types
+      (@list.new (ref $import-ir))
+      $functions
+      $exports))
+
+  (func $module-ir.tags
+    (param $m (ref $module-ir))
+    (result $list<(ref $tag-ir)>)
+    (@effect pure)
+    (struct.get $module-ir $tags $m))
+
+  (func $module-ir.tables
+    (param $m (ref $module-ir))
+    (result $list<(ref $try-ir)>)
+    (@effect pure)
+    (struct.get $module-ir $tables $m))
+
+  (func $module-ir.tag-exports
+    (param $m (ref $module-ir))
+    (result $list<(ref $export-ir)>)
+    (@effect pure)
+    (struct.get $module-ir $tag-exports $m))
+
+  (func $checker.validate-gc-imports
+    (param $types $list<(ref $gc-type-ir)>)
+    (param $imports $list<(ref $import-ir)>)
+    (param $functions $list<(ref $function-ir)>)
+    (param $exports $list<(ref $export-ir)>)
+    (result $result<(ref $module-ir),(ref $diagnostic)>)
+    (@effect reads writes allocates)
+    (call $checker.validate-exceptions $types $imports
+      (@list.new (ref $tag-ir))
+      (@list.new (ref $try-ir))
+      $functions
+      $exports
+      (@list.new (ref $export-ir))))
+
+  (func $checker.validate-exceptions
+    (param $types $list<(ref $gc-type-ir)>)
+    (param $imports $list<(ref $import-ir)>)
+    (param $tags $list<(ref $tag-ir)>)
+    (param $tables $list<(ref $try-ir)>)
+    (param $functions $list<(ref $function-ir)>)
+    (param $exports $list<(ref $export-ir)>)
+    (param $tag-exports $list<(ref $export-ir)>)
+    (result $result<(ref $module-ir),(ref $diagnostic)>)
+    (@effect reads writes allocates)
+    (block
+      (result $result<(ref $module-ir),(ref $diagnostic)>)
+      (@match (call $exceptions.validate $types $tags $tables $exports $tag-exports)
+        (@case err ($e) (return (@result.err $e)))
+        (@case ok ($n) (nop)))
+      (@match (call $imports.validate $imports $functions)
+        (@case err ($e) (@result.err $e))
+        (@case ok ($count)
+          (@match
+            (call $stack.validate-exceptions $types $functions $exports $count $tags $tables)
+            (@case err ($e) (@result.err $e))
+            (@case ok ($n)
+              (@result.ok
+                (struct.new $module-ir
+                  $types
+                  $functions
+                  $exports
+                  $imports
+                  $tags
+                  $tables
+                  $tag-exports))))
+        ))))
 
   (func $ok
     (param $s (ref $State))
@@ -269,6 +363,7 @@
   (func $declare
     (param $s (ref $State))
     (param $n (ref $node))
+    (param $imported i32)
     (result (ref null $Decl))
     (@effect reads writes allocates)
     (@let
@@ -290,71 +385,92 @@
           (step (+ $i 1))
           (@let $field (call $child $s $n $i)
             (if
-              (call $head $s $field "param")
-              (then (call $variable $s $sig $field 0))
+              (call $head $s $field "import")
+              (then
+                (if (i32.eqz $imported) (then (call $bad $s $field 228)) (else (nop))))
               (else
-                (if
-                  (call $head $s $field "local")
-                  (then (call $variable $s $sig $field 1))
-                  (else
-                    (if
-                      (call $head $s $field "result")
-                      (then
-                        (if
+                (block
+                  (if
+                    (&& $imported
+                      (i32.eqz
+                        (||
+                          (call $head $s $field "param")
                           (||
-                            (struct.get $Signature $seen $sig)
-                            (||
-                              (struct.get $Signature $started $sig)
-                              (||
-                                (>
-                                  (call $list-builder.len<(ref $Variable)>
-                                    (struct.get $Signature $locals $sig))
-                                  0)
-                                (|| (< (call $sx.len $field) 1) (> (call $sx.len $field) 2))))
-                          )
-                          (then (call $bad $s $field 104))
-                          (else
-                            (@let $t
-                              (if (result i32) (= (call $sx.len $field) 1) (then 64) (else (call $type $s (call $child $s $field 1))))
+                            (call $head $s $field "result")
+                            (call $head $s $field "export"))))
+                    )
+                    (then (call $bad $s $field 228))
+                    (else (nop)))
+                  (if
+                    (call $head $s $field "param")
+                    (then (call $variable $s $sig $field 0))
+                    (else
+                      (if
+                        (call $head $s $field "local")
+                        (then (call $variable $s $sig $field 1))
+                        (else
+                          (if
+                            (call $head $s $field "result")
+                            (then
                               (if
-                                (= $t 0)
+                                (||
+                                  (struct.get $Signature $seen $sig)
+                                  (||
+                                    (struct.get $Signature $started $sig)
+                                    (||
+                                      (>
+                                        (call $list-builder.len<(ref $Variable)>
+                                          (struct.get $Signature $locals $sig))
+                                        0)
+                                      (||
+                                        (< (call $sx.len $field) 1)
+                                        (> (call $sx.len $field) 2))))
+                                )
                                 (then (call $bad $s $field 104))
                                 (else
-                                  (block
-                                    (struct.set $Signature $result $sig $t)
-                                    (struct.set $Signature $seen $sig 1))))
-                            ))))
-                      (else
-                        (if
-                          (call $head $s $field "export")
-                          (then
-                            (if
-                              (struct.get $Signature $started $sig)
-                              (then (call $bad $s $field 104))
-                              (else (nop))))
-                          (else
-                            (if
-                              (call $head $s $field "@effect")
-                              (then
-                                (if
-                                  (&&
-                                    (= (struct.get $Signature $started $sig) 0)
-                                    (&&
-                                      (> (call $sx.len $field) 1)
-                                      (= (struct.get $Signature $effect $sig) 0)))
-                                  (then
-                                    (@let $bits (call $effect-bits $s $field)
-                                      (struct.set $Signature $effect $sig (+ $bits 1))))
-                                  (else (call $bad $s $field 104))))
-                              (else
-                                (block
-                                  (struct.set $Signature $started $sig 1)
-                                  (call $list-builder.push<(ref $node)>
-                                    (struct.get $Signature $body $sig)
-                                    $field))))
-                          ))))
-                  ))))
-          ))
+                                  (@let $t
+                                    (if (result i32) (= (call $sx.len $field) 1) (then 64) (else (call $type $s (call $child $s $field 1))))
+                                    (if
+                                      (= $t 0)
+                                      (then (call $bad $s $field 104))
+                                      (else
+                                        (block
+                                          (struct.set $Signature $result $sig $t)
+                                          (struct.set $Signature $seen $sig 1))))
+                                  ))))
+                            (else
+                              (if
+                                (call $head $s $field "export")
+                                (then
+                                  (if
+                                    (struct.get $Signature $started $sig)
+                                    (then (call $bad $s $field 104))
+                                    (else (nop))))
+                                (else
+                                  (if
+                                    (call $head $s $field "@effect")
+                                    (then
+                                      (if
+                                        (&&
+                                          (= (struct.get $Signature $started $sig) 0)
+                                          (&&
+                                            (> (call $sx.len $field) 1)
+                                            (= (struct.get $Signature $effect $sig) 0)))
+                                        (then
+                                          (@let $bits (call $effect-bits $s $field)
+                                            (struct.set $Signature $effect $sig
+                                              (+ $bits 1))))
+                                        (else (call $bad $s $field 104))))
+                                    (else
+                                      (block
+                                        (struct.set $Signature $started $sig 1)
+                                        (call $list-builder.push<(ref $node)>
+                                          (struct.get $Signature $body $sig)
+                                          $field))))
+                                ))))
+                        ))))
+                ))))
+        )
         (@let
           (($params
              (call $list-builder.finish<(ref $Variable)>
@@ -411,6 +527,108 @@
                   $n))
               (else (ref.null $Decl))))
         ))))
+
+  (func $import-field
+    (param $s (ref $State))
+    (param $n (ref $node))
+    (result (ref null $node))
+    (@effect reads writes allocates)
+    (block
+      (result (ref null $node))
+      (if (call $head $s $n "import") (then (return $n)) (else (nop)))
+      (@loop $scan
+        (bind $i i32 1)
+        (bind $found (ref null $node) (ref.null $node))
+        (result (ref null $node))
+        (if
+          (result (ref null $node))
+          (>= $i (call $sx.len $n))
+          (then $found)
+          (else
+            (@let $part (call $child $s $n $i)
+              (block
+                (result (ref null $node))
+                (if
+                  (&& (call $head $s $part "import") (i32.eqz (ref.is_null $found)))
+                  (then (call $bad $s $part 228))
+                  (else (nop)))
+                (@recur $scan
+                  (+ $i 1)
+                  (if
+                    (result (ref null $node))
+                    (call $head $s $part "import")
+                    (then $part)
+                    (else $found))))
+            ))))
+    ))
+
+  (func $import-meta
+    (param $s (ref $State))
+    (param $n (ref $node))
+    (param $meta (ref $node))
+    (@effect reads writes allocates)
+    (block
+      (if
+        (!= (call $sx.len $meta) (+ 3 (call $head $s $n "import")))
+        (then (block (call $bad $s $n 228) (return)))
+        (else (nop)))
+      (if
+        (i32.eqz
+          (&&
+            (= (call $node.kind (call $child $s $meta 1)) 1)
+            (= (call $node.kind (call $child $s $meta 2)) 1)))
+        (then (block (call $bad $s $meta 228) (return)))
+        (else (nop)))
+      (call $list-builder.push<(ref $import-ir)>
+        (struct.get $State $imports $s)
+        (struct.new $import-ir
+          (call $node.value (call $child $s $meta 1))
+          (call $node.value (call $child $s $meta 2))))
+    ))
+
+  (func $declaration
+    (param $s (ref $State))
+    (param $n (ref $node))
+    (param $decls (ref $list-builder<(ref $Decl)>))
+    (@effect reads writes allocates)
+    (block
+      (if
+        (>= (call $list-builder.len<(ref $Decl)> $decls) 1024)
+        (then (block (call $bad $s $n 150) (return)))
+        (else (nop)))
+      (@let
+        (($field (call $import-field $s $n))
+         ($imported (i32.eqz (ref.is_null $field))))
+        (block
+          (if $imported
+            (then
+              (block
+                (if
+                  (!=
+                    (call $list-builder.len<(ref $Decl)> $decls)
+                    (call $list-builder.len<(ref $import-ir)>
+                      (struct.get $State $imports $s)))
+                  (then (block (call $bad $s $n 228) (return)))
+                  (else (nop)))
+                (call $import-meta $s $n (ref.as_non_null $field))))
+            (else (nop)))
+          (if (i32.eqz (call $ok $s)) (then (return)) (else (nop)))
+          (@let $source
+            (if (result (ref $node)) (call $head $s $n "import") (then (call $child $s $n 3)) (else $n))
+            (block
+              (if
+                (i32.eqz (call $head $s $source "func"))
+                (then (block (call $bad $s $n 228) (return)))
+                (else (nop)))
+              (@let $decl (call $declare $s $source $imported)
+                (if
+                  (ref.is_null $decl)
+                  (then (nop))
+                  (else
+                    (call $list-builder.push<(ref $Decl)> $decls
+                      (ref.as_non_null $decl))))
+              ))))
+      )))
 
   (func $find
     (param $s (ref $State))
@@ -748,8 +966,10 @@
               (else (nop)))
             (if
               (||
-                (call $node.is $head "if")
-                (|| (call $node.is $head "block") (call $node.is $head "loop")))
+                (call $node.is $head "try_table")
+                (||
+                  (call $node.is $head "if")
+                  (|| (call $node.is $head "block") (call $node.is $head "loop"))))
               (then (return (struct.get $Control $type (call $control $s $n))))
               (else (nop)))
             (if
@@ -846,6 +1066,64 @@
             (if
               (!= (call $node.kind $head) 0)
               (then (block (call $bad $s $head 101) (return 0)))
+              (else (nop)))
+            (if
+              (call $node.is $head "throw")
+              (then
+                (block
+                  (if
+                    (< $arity 2)
+                    (then (block (call $bad $s $n 106) (return 0)))
+                    (else (nop)))
+                  (@let $id (call $tag-index $s (call $child $s $n 1))
+                    (block
+                      (if (< $id 0) (then (return 0)) (else (nop)))
+                      (@let $params
+                        (struct.get $tag-ir $params (struct.get $Tag $ir (@list.get (ref $Tag) (struct.get $State $tags $s) $id)))
+                        (block
+                          (if
+                            (!= (- $arity 2) (@list.len i32 $params))
+                            (then (block (call $bad $s $n 106) (return 0)))
+                            (else (nop)))
+                          (@for $args
+                            (bind $i i32 0)
+                            (while (< $i (@list.len i32 $params)))
+                            (step (+ $i 1))
+                            (drop
+                              (call $expr $c
+                                (call $child $s $n (+ $i 2))
+                                (@list.get i32 $params $i)
+                                $labels
+                                $env))))
+                      )
+                      (call $instruction $c $n 8 (i64.extend_i32_u $id))
+                      (return -1))))
+              )
+              (else (nop)))
+            (if
+              (call $node.is $head "throw_ref")
+              (then
+                (block
+                  (if
+                    (!= $arity 2)
+                    (then (block (call $bad $s $n 106) (return 0)))
+                    (else (nop)))
+                  (drop
+                    (call $expr $c
+                      (call $child $s $n 1)
+                      (call $ir.ref -24 1)
+                      $labels
+                      $env))
+                  (call $instruction $c $n 10 (i64.const 0))
+                  (return -1)))
+              (else (nop)))
+            (if
+              (call $node.is $head "try_table")
+              (then (return (call $try-table $c $n $labels $env)))
+              (else (nop)))
+            (if
+              (call $catch-like $s $n)
+              (then (block (call $bad $s $n 229) (return 0)))
               (else (nop)))
             (@let $info (call $gc-info $s $n)
               (if
@@ -1142,7 +1420,9 @@
                             (@let $ann (call $child $s $n 2)
                               (if
                                 (result i32)
-                                (&& (call $head $s $ann "type") (= (call $sx.len $ann) 2))
+                                (&&
+                                  (call $head $s $ann "type")
+                                  (= (call $sx.len $ann) 2))
                                 (then (call $type $s (call $child $s $ann 1)))
                                 (else 0))))
                           (else (call $hint $c (call $child $s $n $at) $env)))
@@ -1321,6 +1601,317 @@
       (call $list-builder.push<(ref $export-ir)> $out
         (struct.new $export-ir (call $node.value $n) $index))))
 
+  (func $tag-index
+    (param $s (ref $State))
+    (param $n (ref $node))
+    (result i32)
+    (@effect reads writes allocates)
+    (block
+      (result i32)
+      (if
+        (call $sx.name $n)
+        (then
+          (@for $names
+            (bind $i i32 0)
+            (while (< $i (@list.len (ref $Tag) (struct.get $State $tags $s))))
+            (step (+ $i 1))
+            (@let $name
+              (struct.get $Tag $name (@list.get (ref $Tag) (struct.get $State $tags $s) $i))
+              (if
+                (&&
+                  (i32.eqz (ref.is_null $name))
+                  (call $same $n (ref.as_non_null $name)))
+                (then (return $i))
+                (else (nop))))
+          ))
+        (else
+          (if
+            (= (call $node.kind $n) 0)
+            (then
+              (@match (call $number.i32 (call $node.value $n))
+                (@case none () (nop))
+                (@case some ($i)
+                  (if
+                    (i32.lt_u $i (@list.len (ref $Tag) (struct.get $State $tags $s)))
+                    (then (return $i))
+                    (else (nop))))
+              ))
+            (else (nop))))
+      )
+      (call $bad $s $n 230)
+      -1))
+
+  (func $tag-descriptors
+    (param $s (ref $State))
+    (result $list<(ref $tag-ir)>)
+    (@effect reads writes allocates)
+    (@let $out (call $list-builder.new<(ref $tag-ir)>)
+      (block
+        (result $list<(ref $tag-ir)>)
+        (@for-each $tag (struct.get $State $tags $s)
+          (call $list-builder.push<(ref $tag-ir)> $out (struct.get $Tag $ir $tag)))
+        (call $list-builder.finish<(ref $tag-ir)> $out))))
+
+  (func $collect-tags
+    (param $s (ref $State))
+    (param $root (ref $node))
+    (param $start i32)
+    (@effect reads writes allocates)
+    (@let $out (call $list-builder.new<(ref $Tag)>)
+      (block
+        (@for $decls
+          (bind $i i32 $start)
+          (while (&& (< $i (call $sx.len $root)) (call $ok $s)))
+          (step (+ $i 1))
+          (@let $n (call $child $s $root $i)
+            (if
+              (call $head $s $n "tag")
+              (then
+                (@let
+                  (($named
+                     (&& (> (call $sx.len $n) 1) (call $sx.name (call $child $s $n 1))))
+                   ($params (call $list-builder.new<i32>))
+                   ($index (call $list-builder.len<(ref $Tag)> $out)))
+                  (block
+                    (if
+                      (>= $index 1024)
+                      (then (block (call $bad $s $n 150) (return)))
+                      (else (nop)))
+                    (@for $fields
+                      (bind $j i32 (+ 1 $named))
+                      (while (&& (< $j (call $sx.len $n)) (call $ok $s)))
+                      (step (+ $j 1))
+                      (@let $field (call $child $s $n $j)
+                        (if
+                          (call $head $s $field "param")
+                          (then
+                            (@let $at
+                              (+ 1 (&& (> (call $sx.len $field) 1) (call $sx.name (call $child $s $field 1))))
+                              (block
+                                (if
+                                  (&& (= $at 2) (!= (call $sx.len $field) 3))
+                                  (then (call $bad $s $field 229))
+                                  (else (nop)))
+                                (@for $types
+                                  (bind $k i32 $at)
+                                  (while
+                                    (&& (< $k (call $sx.len $field)) (call $ok $s)))
+                                  (step (+ $k 1))
+                                  (if
+                                    (>= (call $list-builder.len<i32> $params) 256)
+                                    (then (call $bad $s $field 150))
+                                    (else
+                                      (call $list-builder.push<i32> $params
+                                        (call $type $s (call $child $s $field $k))))
+                                  ))))
+                          )
+                          (else
+                            (if
+                              (&&
+                                (call $head $s $field "export")
+                                (= (call $sx.len $field) 2))
+                              (then
+                                (call $export $s
+                                  (call $child $s $field 1)
+                                  $index
+                                  (struct.get $State $tag-exports $s)))
+                              (else (call $bad $s $field 229))))
+                        )))
+                    (call $list-builder.push<(ref $Tag)> $out
+                      (struct.new $Tag
+                        (if
+                          (result (ref null $node))
+                          $named
+                          (then (call $child $s $n 1))
+                          (else (ref.null $node)))
+                        (struct.new $tag-ir
+                          (call $list-builder.finish<i32> $params)
+                          (call $node.start $n)
+                          (call $node.end $n))))
+                  )))
+              (else (nop))))
+        )
+        (struct.set $State $tags $s (call $list-builder.finish<(ref $Tag)> $out))
+        (@for $duplicates
+          (bind $i i32 0)
+          (while (< $i (@list.len (ref $Tag) (struct.get $State $tags $s))))
+          (step (+ $i 1))
+          (@let $a
+            (struct.get $Tag $name (@list.get (ref $Tag) (struct.get $State $tags $s) $i))
+            (if
+              (ref.is_null $a)
+              (then (nop))
+              (else
+                (@for $prior
+                  (bind $j i32 0)
+                  (while (< $j $i))
+                  (step (+ $j 1))
+                  (@let $b
+                    (struct.get $Tag $name (@list.get (ref $Tag) (struct.get $State $tags $s) $j))
+                    (if
+                      (&&
+                        (i32.eqz (ref.is_null $b))
+                        (call $same (ref.as_non_null $a) (ref.as_non_null $b)))
+                      (then (call $bad $s (ref.as_non_null $a) 229))
+                      (else (nop))))
+                ))))
+        )
+        (@for $exports
+          (bind $i i32 $start)
+          (while (&& (< $i (call $sx.len $root)) (call $ok $s)))
+          (step (+ $i 1))
+          (@let $e (call $child $s $root $i)
+            (if
+              (&& (call $head $s $e "export") (= (call $sx.len $e) 3))
+              (then
+                (@let $target (call $child $s $e 2)
+                  (if
+                    (call $head $s $target "tag")
+                    (then
+                      (if
+                        (= (call $sx.len $target) 2)
+                        (then
+                          (@let $index (call $tag-index $s (call $child $s $target 1))
+                            (if
+                              (>= $index 0)
+                              (then
+                                (call $export $s
+                                  (call $child $s $e 1)
+                                  $index
+                                  (struct.get $State $tag-exports $s)))
+                              (else (nop))))
+                        )
+                        (else (call $bad $s $target 229))))
+                    (else (nop))))
+              )
+              (else (nop))))
+        ))))
+
+  (func $catch-kind
+    (param $s (ref $State))
+    (param $n (ref $node))
+    (result i32)
+    (@effect pure)
+    (if
+      (result i32)
+      (call $head $s $n "catch")
+      (then 0)
+      (else
+        (if
+          (result i32)
+          (call $head $s $n "catch_ref")
+          (then 1)
+          (else
+            (if
+              (result i32)
+              (call $head $s $n "catch_all")
+              (then 2)
+              (else
+                (if (result i32) (call $head $s $n "catch_all_ref") (then 3) (else -1))))
+          ))))
+  )
+
+  (func $catch-like
+    (param $s (ref $State))
+    (param $n (ref $node))
+    (result i32)
+    (@effect pure)
+    (if
+      (result i32)
+      (&& (= (call $node.kind $n) 2) (> (call $sx.len $n) 0))
+      (then
+        (@let $b (call $node.value (call $child $s $n 0))
+          (&&
+            (>= (@bytes.len $b) 5)
+            (&&
+              (= (@bytes.get $b 0) 99)
+              (&&
+                (= (@bytes.get $b 1) 97)
+                (&&
+                  (= (@bytes.get $b 2) 116)
+                  (&& (= (@bytes.get $b 3) 99) (= (@bytes.get $b 4) 104))))
+            ))))
+      (else 0)))
+
+  (func $try-table
+    (param $c (ref $Context))
+    (param $n (ref $node))
+    (param $labels (ref $Label))
+    (param $env (ref null $Binding))
+    (result i32)
+    (@effect reads writes allocates)
+    (@let
+      (($s (struct.get $Context $state $c))
+       ($spec (call $control $s $n))
+       ($t (struct.get $Control $type $spec))
+       ($clauses (call $list-builder.new<(ref $catch-ir)>)))
+      (@let $at
+        (@loop $headers
+          (bind $i i32 (struct.get $Control $at $spec))
+          (result i32)
+          (if
+            (result i32)
+            (&& (< $i (call $sx.len $n)) (call $catch-like $s (call $child $s $n $i)))
+            (then
+              (@let
+                (($clause (call $child $s $n $i))
+                 ($kind (call $catch-kind $s $clause)))
+                (block
+                  (result i32)
+                  (if
+                    (||
+                      (< $kind 0)
+                      (!=
+                        (call $sx.len $clause)
+                        (if (result i32) (< $kind 2) (then 3) (else 2))))
+                    (then (block (call $bad $s $clause 229) (return 0)))
+                    (else (nop)))
+                  (@let
+                    (($tag
+                       (if
+                         (result i32)
+                         (< $kind 2)
+                         (then (call $tag-index $s (call $child $s $clause 1)))
+                         (else -1))))
+                    (@let ($depth $target)
+                      (call $label $s (call $child $s $clause (- (call $sx.len $clause) 1)) $labels)
+                      (call $list-builder.push<(ref $catch-ir)> $clauses
+                        (struct.new $catch-ir
+                          $kind
+                          $tag
+                          $depth
+                          (call $node.start $clause)
+                          (call $node.end $clause))))
+                  )
+                  (@recur $headers (+ $i 1))))
+            )
+            (else $i)))
+        (@let $index
+          (call $list-builder.len<(ref $try-ir)> (struct.get $State $tables $s))
+          (block
+            (result i32)
+            (if
+              (>= $index 262144)
+              (then (block (call $bad $s $n 150) (return 0)))
+              (else (nop)))
+            (call $list-builder.push<(ref $try-ir)>
+              (struct.get $State $tables $s)
+              (struct.new $try-ir
+                $t
+                (call $list-builder.finish<(ref $catch-ir)> $clauses)
+                (call $node.start $n)
+                (call $node.end $n)))
+            (call $instruction $c $n 31 (i64.extend_i32_u $index))
+            (call $sequence $c
+              (call $children $s $n)
+              $at
+              $t
+              (struct.new $Label (struct.get $Control $name $spec) $t $labels)
+              $env)
+            (call $instruction $c $n 11 (i64.const 0))
+            $t))))
+  )
+
   (func $checker.check
     (param $syntax (ref $syntax))
     (result $result<(ref $module-ir), (ref $diagnostic)>)
@@ -1331,7 +1922,11 @@
            (ref.null $type-env)
            (call $syntax.nodes $syntax)
            (@list.new (ref $Decl))
-           (ref.null $diagnostic)))
+           (ref.null $diagnostic)
+           (call $list-builder.new<(ref $import-ir)>)
+           (@list.new (ref $Tag))
+           (call $list-builder.new<(ref $try-ir)>)
+           (call $list-builder.new<(ref $export-ir)>)))
        ($roots (call $syntax.roots $syntax)))
       (block
         (result $result<(ref $module-ir), (ref $diagnostic)>)
@@ -1362,35 +1957,28 @@
                ($functions (call $list-builder.new<(ref $function-ir)>))
                ($start
                  (+ 1
-                   (&& (> (call $sx.len $root) 1) (call $sx.name (call $child $s $root 1))))
+                   (&&
+                     (> (call $sx.len $root) 1)
+                     (call $sx.name (call $child $s $root 1))))
                ))
               (block
                 (result $result<(ref $module-ir), (ref $diagnostic)>)
+                (call $collect-tags $s $root $start)
                 (@for $declarations
                   (bind $i i32 $start)
                   (while (&& (< $i (call $sx.len $root)) (call $ok $s)))
                   (step (+ $i 1))
                   (@let $n (call $child $s $root $i)
                     (if
-                      (call $head $s $n "func")
-                      (then
-                        (if
-                          (>= (call $list-builder.len<(ref $Decl)> $decls) 1024)
-                          (then (call $bad $s $n 150))
-                          (else
-                            (@let $d (call $declare $s $n)
-                              (if
-                                (ref.is_null $d)
-                                (then (nop))
-                                (else
-                                  (call $list-builder.push<(ref $Decl)> $decls
-                                    (ref.as_non_null $d))))
-                            ))))
+                      (|| (call $head $s $n "func") (call $head $s $n "import"))
+                      (then (call $declaration $s $n $decls))
                       (else
                         (if
                           (||
                             (call $head $s $n "export")
-                            (|| (call $head $s $n "type") (call $head $s $n "rec")))
+                            (||
+                              (call $head $s $n "tag")
+                              (|| (call $head $s $n "type") (call $head $s $n "rec"))))
                           (then (nop))
                           (else (call $bad $s $n 101))))
                     )))
@@ -1436,15 +2024,21 @@
                          ($pt (call $list-builder.new<i32>))
                          ($lt (call $list-builder.new<i32>)))
                         (block
-                          (call $sequence $ctx
-                            (struct.get $Decl $body $d)
-                            0
-                            (struct.get $Decl $result $d)
-                            (struct.new $Label
-                              (ref.null $node)
-                              (struct.get $Decl $result $d)
-                              (ref.null $Label))
-                            (ref.null $Binding))
+                          (if
+                            (>= $i
+                              (call $list-builder.len<(ref $import-ir)>
+                                (struct.get $State $imports $s)))
+                            (then
+                              (call $sequence $ctx
+                                (struct.get $Decl $body $d)
+                                0
+                                (struct.get $Decl $result $d)
+                                (struct.new $Label
+                                  (ref.null $node)
+                                  (struct.get $Decl $result $d)
+                                  (ref.null $Label))
+                                (ref.null $Binding)))
+                            (else (nop)))
                           (@for-each $v (struct.get $Decl $params $d)
                             (call $list-builder.push<i32> $pt
                               (struct.get $Variable $type $v)))
@@ -1515,8 +2109,12 @@
                                             $index
                                             $exports))))
                                   )
-                                  (else (call $bad $s $target 101))))
-                            ))
+                                  (else
+                                    (if
+                                      (call $head $s $target "tag")
+                                      (then (nop))
+                                      (else (call $bad $s $target 101))))
+                                ))))
                           (else (nop))))
                     )
                     (@let $export-list
@@ -1609,7 +2207,9 @@
           (if
             (&&
               (call $node.is $head "select")
-              (&& (> (call $sx.len $n) 1) (call $head $s (call $child $s $n 1) "result")))
+              (&&
+                (> (call $sx.len $n) 1)
+                (call $head $s (call $child $s $n 1) "result")))
             (then
               (block
                 (if
@@ -1661,15 +2261,37 @@
                           (result $list<i32>)
                           (= $op 208)
                           (then (@list.new i32))
-                          (else (@list.new i32 (call $ir.ref -18 1))))
+                          (else
+                            (@list.new i32
+                              (call $ir.ref
+                                (if
+                                  (result i32)
+                                  (= (call $ir.heap $t) -24)
+                                  (then -24)
+                                  (else -18))
+                                1))))
                         (if (result i32) (= $op 276) (then 127) (else $t))))
                   ))))
             (else (nop)))
           (if
-            (||
-              (= $op 209)
-              (|| (= $op 211) (|| (= $op 212) (|| (= $op 271) (>= $op 284))))
-            )
+            (|| (= $op 209) (= $op 212))
+            (then
+              (block
+                (if
+                  (!= (call $sx.len $n) 2)
+                  (then (block (call $bad $s $n 106) (return (ref.null $GcOp))))
+                  (else (nop)))
+                (return
+                  (struct.new $GcOp
+                    $op
+                    (i64.const 0)
+                    1
+                    (@list.new i32 0)
+                    (if (result i32) (= $op 209) (then 127) (else 0))))
+              ))
+            (else (nop)))
+          (if
+            (|| (= $op 211) (|| (= $op 271) (>= $op 284)))
             (then
               (block
                 (@let
@@ -1703,8 +2325,7 @@
                        (result i32)
                        (= $op 284)
                        (then (call $ir.ref -20 0))
-                       (else (if (result i32) (= $op 212) (then 0) (else 127))))
-                   ))
+                       (else 127))))
                   (block
                     (if
                       (!= (call $sx.len $n) (+ 1 (@list.len i32 $args)))
@@ -1742,7 +2363,9 @@
                             ))
                           (else (nop)))
                         (if
-                          (!= (call $sx.len $n) (+ 2 (call $list-builder.len<i32> $args)))
+                          (!=
+                            (call $sx.len $n)
+                            (+ 2 (call $list-builder.len<i32> $args)))
                           (then (block (call $bad $s $n 106) (return (ref.null $GcOp))))
                           (else (nop)))
                         (return
@@ -1990,7 +2613,7 @@
     (result $result<(ref $module-ir), (ref $diagnostic)>)
     (@effect reads writes allocates)
     (@match
-      (call $checker.validate-gc (call $types.defs (ref.as_non_null (struct.get $State $gc $s))) $functions $exports)
+      (call $checker.validate-exceptions (call $types.defs (ref.as_non_null (struct.get $State $gc $s))) (call $list-builder.finish<(ref $import-ir)> (struct.get $State $imports $s)) (call $tag-descriptors $s) (call $list-builder.finish<(ref $try-ir)> (struct.get $State $tables $s)) $functions $exports (call $list-builder.finish<(ref $export-ir)> (struct.get $State $tag-exports $s)))
       (@case err ($e) (@result.err $e))
       (@case ok ($m)
         (@let $claims (call $list-builder.new<i32>)
@@ -2006,7 +2629,7 @@
                     (@list.get (ref $Decl) (struct.get $State $decls $s) $i))
                   1)))
             (@match
-              (call $gc-effects.validate (call $module-ir.types $m) $functions (call $list-builder.finish<i32> $claims))
+              (call $gc-effects.validate-imports (call $module-ir.types $m) $functions (call $list-builder.finish<i32> $claims) (@list.len (ref $import-ir) (call $module-ir.imports $m)))
               (@case err ($e) (@result.err $e))
               (@case ok ($n) (@result.ok $m))))
         ))))

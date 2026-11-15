@@ -12,9 +12,17 @@
     (func $operator.input)
     (func $operator.result)
     (func $operator.arity))
-  (@export (func $stack.validate) (func $stack.validate-gc))
+  (@use "./exceptions.walz" (func $exceptions.validate) (func $exceptions.work))
+  (@export
+    (func $stack.validate)
+    (func $stack.validate-gc)
+    (func $stack.validate-gc-imports)
+    (func $stack.validate-exceptions))
   (@use "./ir.walz"
     (type $gc-type-ir)
+    (type $tag-ir)
+    (type $catch-ir)
+    (type $try-ir)
     (type $field-ir)
     (func $ir.ref)
     (func $ir.heap)
@@ -27,6 +35,7 @@
     (func $gc.heap-valid)
     (func $gc.value-valid)
     (func $gc.subtype))
+  ;; Stack-only -2 is a polymorphic reference, never a scalar or signature type.
   (type $Values (array (mut i32)))
   (type $Frame
     (struct
@@ -39,6 +48,8 @@
   (type $State
     (struct
       (field $types $list<(ref $gc-type-ir)>)
+      (field $tags $list<(ref $tag-ir)>)
+      (field $tables $list<(ref $try-ir)>)
       (field $functions $list<(ref $function-ir)>)
       (field $function (ref $function-ir))
       (field $values (ref $Values))
@@ -122,7 +133,16 @@
                 (&&
                   (!= $expected 0)
                   (i32.eqz
-                    (call $gc.subtype (struct.get $State $types $s) $actual $expected))))
+                    (if
+                      (result i32)
+                      (= $actual -2)
+                      (then (call $ir.is-ref $expected))
+                      (else
+                        (call $gc.subtype
+                          (struct.get $State $types $s)
+                          $actual
+                          $expected))))
+                ))
               (then (call $fail $s $n 110))
               (else (nop)))
             $actual))))
@@ -186,6 +206,119 @@
             (@recur $walk (ref.as_non_null (struct.get $Frame $parent $f)) (+ $i 1))))
       )))
 
+  (func $exception-visit
+    (param $s (ref $State))
+    (param $n (ref $instruction-ir))
+    (result i32)
+    (@effect reads writes allocates)
+    (@let
+      (($op (struct.get $instruction-ir $op $n))
+       ($imm (struct.get $instruction-ir $immediate $n))
+       ($i (i32.wrap_i64 $imm)))
+      (block
+        (result i32)
+        (if
+          (i32.eqz (|| (= $op 8) (|| (= $op 10) (= $op 31))))
+          (then (return 0))
+          (else (nop)))
+        (if
+          (|| (< $imm (i64.const 0)) (i64.gt_u $imm (i64.const 4294967295)))
+          (then (block (call $fail $s $n 114) (return 1)))
+          (else (nop)))
+        (if
+          (= $op 10)
+          (then
+            (block
+              (if (!= $i 0) (then (call $fail $s $n 114)) (else (nop)))
+              (drop (call $pop $s $n (call $ir.ref -24 1)))
+              (call $unreachable $s)
+              (return 1)))
+          (else (nop)))
+        (if
+          (= $op 8)
+          (then
+            (block
+              (if
+                (i32.ge_u $i (@list.len (ref $tag-ir) (struct.get $State $tags $s)))
+                (then (block (call $fail $s $n 230) (return 1)))
+                (else (nop)))
+              (@let $params
+                (struct.get $tag-ir $params (@list.get (ref $tag-ir) (struct.get $State $tags $s) $i))
+                (@for $args
+                  (bind $j i32 (@list.len i32 $params))
+                  (while (> $j 0))
+                  (step (- $j 1))
+                  (drop (call $pop $s $n (@list.get i32 $params (- $j 1))))
+                ))
+              (call $unreachable $s)
+              (return 1)))
+          (else (nop)))
+        (if
+          (i32.ge_u $i (@list.len (ref $try-ir) (struct.get $State $tables $s)))
+          (then (block (call $fail $s $n 229) (return 1)))
+          (else (nop)))
+        (@let $d (@list.get (ref $try-ir) (struct.get $State $tables $s) $i)
+          (block
+            ;; Validate all destinations before introducing try_table's label.
+            (@for-each $c (struct.get $try-ir $clauses $d)
+              (@let
+                (($f (call $target $s $n (struct.get $catch-ir $target $c)))
+                 ($target
+                   (if
+                     (result i32)
+                     (= (struct.get $Frame $kind $f) 3)
+                     (then 64)
+                     (else (struct.get $Frame $type $f))))
+                 ($kind (struct.get $catch-ir $kind $c))
+                 ($params
+                   (if
+                     (result $list<i32>)
+                     (< $kind 2)
+                     (then
+                       (struct.get $tag-ir $params
+                         (@list.get
+                           (ref $tag-ir)
+                           (struct.get $State $tags $s)
+                           (struct.get $catch-ir $tag $c))))
+                     (else (@list.new i32))))
+                 ($arity (+ (@list.len i32 $params) (& $kind 1))))
+                (block
+                  (if
+                    (!= $arity (!= $target 64))
+                    (then (call $fail $s $n 110))
+                    (else
+                      (if
+                        (= $arity 1)
+                        (then
+                          (if
+                            (i32.eqz
+                              (call $gc.subtype
+                                (struct.get $State $types $s)
+                                (if
+                                  (result i32)
+                                  (& $kind 1)
+                                  (then (call $ir.ref -24 0))
+                                  (else (@list.get i32 $params 0)))
+                                $target))
+                            (then (call $fail $s $n 110))
+                            (else (nop))))
+                        (else (nop))))
+                  ))))
+            (if
+              (>= (struct.get $State $depth $s) 129)
+              (then (block (call $fail $s $n 150) (return 1)))
+              (else (nop)))
+            (struct.set $State $frame $s
+              (struct.new $Frame
+                31
+                (struct.get $try-ir $result $d)
+                (struct.get $State $length $s)
+                0
+                0
+                (struct.get $State $frame $s)))
+            (struct.set $State $depth $s (+ (struct.get $State $depth $s) 1))))
+        1)))
+
   (func $visit
     (param $s (ref $State))
     (param $n (ref $instruction-ir))
@@ -204,6 +337,7 @@
               (struct.get $instruction-ir $end $n)))
           (then (block (call $fail $s $n 117) (return)))
           (else (nop)))
+        (if (call $exception-visit $s $n) (then (return)) (else (nop)))
         (if (call $gc-visit $s $n) (then (return)) (else (nop)))
         (if
           (|| (= $op 2) (|| (= $op 3) (= $op 4)))
@@ -403,7 +537,9 @@
                  ($a (call $pop $s $n $b)))
                 (block
                   (if
-                    (|| (call $ir.is-ref $a) (call $ir.is-ref $b))
+                    (||
+                      (|| (= $a -2) (= $b -2))
+                      (|| (call $ir.is-ref $a) (call $ir.is-ref $b)))
                     (then (call $fail $s $n 110))
                     (else (nop)))
                   (call $push $s (if (result i32) (= $a 0) (then $b) (else $a))))
@@ -429,10 +565,40 @@
     (param $types $list<(ref $gc-type-ir)>)
     (param $functions $list<(ref $function-ir)>)
     (param $exports $list<(ref $export-ir)>)
+    (result $result<i32,(ref $diagnostic)>)
+    (@effect reads writes allocates)
+    (call $stack.validate-gc-imports $types $functions $exports 0))
+
+  (func $stack.validate-gc-imports
+    (param $types $list<(ref $gc-type-ir)>)
+    (param $functions $list<(ref $function-ir)>)
+    (param $exports $list<(ref $export-ir)>)
+    (param $imports i32)
+    (result $result<i32, (ref $diagnostic)>)
+    (@effect reads writes allocates)
+    (call $stack.validate-exceptions $types $functions $exports $imports
+      (@list.new (ref $tag-ir))
+      (@list.new (ref $try-ir))))
+
+  (func $stack.validate-exceptions
+    (param $types $list<(ref $gc-type-ir)>)
+    (param $functions $list<(ref $function-ir)>)
+    (param $exports $list<(ref $export-ir)>)
+    (param $imports i32)
+    (param $tags $list<(ref $tag-ir)>)
+    (param $tables $list<(ref $try-ir)>)
     (result $result<i32, (ref $diagnostic)>)
     (@effect reads writes allocates)
     (block
       (result $result<i32, (ref $diagnostic)>)
+      (if
+        (i32.gt_u $imports (@list.len (ref $function-ir) $functions))
+        (then (return (@result.err (call $error 228 0 0))))
+        (else (nop)))
+      (@match
+        (call $exceptions.validate $types $tags $tables $exports (@list.new (ref $export-ir)))
+        (@case err ($e) (return (@result.err $e)))
+        (@case ok ($n) (nop)))
       (@match (call $gc.validate $types)
         (@case err ($e) (return (@result.err $e)))
         (@case ok ($n) (nop)))
@@ -540,9 +706,16 @@
                     (else (nop))))
                 (@recur $exports (+ $i 1) (+ $total (@bytes.len $name))))
             ))))
-      (@for-each $f $functions
+      (@match (call $exceptions.work $tables $functions)
+        (@case err ($e) (return (@result.err $e)))
+        (@case ok ($n) (nop)))
+      (@for $function
+        (bind $index i32 $imports)
+        (while (< $index (@list.len (ref $function-ir) $functions)))
+        (step (+ $index 1))
         (@let
-          (($body (struct.get $function-ir $body $f))
+          (($f (@list.get (ref $function-ir) $functions $index))
+           ($body (struct.get $function-ir $body $f))
            ($root
              (struct.new $Frame
                -1
@@ -554,6 +727,8 @@
            ($s
              (struct.new $State
                $types
+               $tags
+               $tables
                $functions
                $f
                (array.new $Values 0 (+ (@list.len (ref $instruction-ir) $body) 1))
@@ -642,6 +817,34 @@
       (block
         (result i32)
         (if
+          (|| (= $op 209) (= $op 212))
+          (then
+            (block
+              (if
+                (i64.ne $imm (i64.const 0))
+                (then (block (call $fail $s $n 114) (return 1)))
+                (else (nop)))
+              (@let $a (call $pop $s $n 0)
+                (block
+                  (if
+                    (&& (!= $a 0) (&& (!= $a -2) (i32.eqz (call $ir.is-ref $a))))
+                    (then (call $fail $s $n 110))
+                    (else (nop)))
+                  (call $push $s
+                    (if
+                      (result i32)
+                      (= $op 209)
+                      (then 127)
+                      (else
+                        (if
+                          (result i32)
+                          (|| (= $a 0) (= $a -2))
+                          (then -2)
+                          (else (call $ir.ref (call $ir.heap $a) 0))))
+                    ))))
+              (return 1)))
+          (else (nop)))
+        (if
           (|| (= $op 208) (&& (>= $op 276) (<= $op 279)))
           (then
             (block
@@ -655,7 +858,12 @@
                 (else (nop)))
               (if
                 (!= $op 208)
-                (then (drop (call $pop $s $n (call $ir.ref -18 1))))
+                (then
+                  (drop
+                    (call $pop $s $n
+                      (call $ir.ref
+                        (if (result i32) (= $first -24) (then -24) (else -18))
+                        1))))
                 (else (nop)))
               (call $push $s
                 (if
@@ -685,10 +893,7 @@
               (return 1)))
           (else (nop)))
         (if
-          (||
-            (|| (= $op 209) (= $op 211))
-            (|| (= $op 212) (|| (= $op 271) (&& (>= $op 284) (<= $op 286))))
-          )
+          (|| (= $op 211) (|| (= $op 271) (&& (>= $op 284) (<= $op 286))))
           (then
             (block
               (if
@@ -702,27 +907,21 @@
                     (drop (call $pop $s $n 127))
                     (call $push $s (call $ir.ref -20 0))))
                 (else
-                  (@let $a
-                    (call $pop $s $n (call $ir.ref (if (result i32) (= $op 211) (then -19) (else (if (result i32) (= $op 271) (then -22) (else (if (result i32) (>= $op 285) (then -20) (else -18)))))) 1))
-                    (block
-                      (if
-                        (= $op 211)
-                        (then (drop (call $pop $s $n (call $ir.ref -19 1))))
-                        (else (nop)))
-                      (call $push $s
-                        (if
-                          (result i32)
-                          (= $op 212)
-                          (then
-                            (call $ir.ref
-                              (if
-                                (result i32)
-                                (= $a 0)
-                                (then -23)
-                                (else (call $ir.heap $a)))
-                              0))
-                          (else 127))))
-                  )))
+                  (block
+                    (drop
+                      (call $pop $s $n
+                        (call $ir.ref
+                          (if
+                            (result i32)
+                            (= $op 211)
+                            (then -19)
+                            (else (if (result i32) (= $op 271) (then -22) (else -20))))
+                          1)))
+                    (if
+                      (= $op 211)
+                      (then (drop (call $pop $s $n (call $ir.ref -19 1))))
+                      (else (nop)))
+                    (call $push $s 127))))
               (return 1)))
           (else (nop)))
         (if

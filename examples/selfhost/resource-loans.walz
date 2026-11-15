@@ -1,0 +1,105 @@
+(module
+  ;; Core-only test bridge: JS passes opaque GC handles, never reads their fields.
+  (@use "walz:core"
+    (type $list)
+    (type $result)
+    (type $list-builder)
+    (func $list-builder.new)
+    (func $list-builder.push)
+    (func $list-builder.finish))
+  (@use "../../walz/checker/resource-loans.walz"
+    (type $resource-loan-event)
+    (type $resource-loan-output)
+    (type $resource-loan-error)
+    (func $resource-loans.certify)
+    (func $resource-loans.certify-outputs)
+    (func $resource-loans.length))
+  (@type.alias $Output $result<i32,(ref $resource-loan-error)>)
+  (func $new
+    (export "events-new")
+    (result (ref $list-builder<(ref $resource-loan-event)>))
+    (@effect allocates)
+    (call $list-builder.new<(ref $resource-loan-event)>))
+
+  (func $push
+    (export "events-push")
+    (param $b (ref $list-builder<(ref $resource-loan-event)>))
+    (param $op i32)
+    (param $a i32)
+    (param $b-value i32)
+    (param $c i32)
+    (param $start i32)
+    (param $end i32)
+    (@effect reads writes allocates)
+    (call $list-builder.push<(ref $resource-loan-event)> $b
+      (struct.new $resource-loan-event $op $a $b-value $c $start $end)))
+
+  (func $certify
+    (export "certify")
+    (param $b (ref $list-builder<(ref $resource-loan-event)>))
+    (result $Output)
+    (@effect reads writes allocates)
+    (@match
+      (call $resource-loans.certify (call $list-builder.finish<(ref $resource-loan-event)> $b))
+      (@case ok ($proof) (@result.ok (call $resource-loans.length $proof)))
+      (@case err ($error) (@result.err $error))))
+
+  (func $outputs-new
+    (export "outputs-new")
+    (result (ref $list-builder<(ref $resource-loan-output)>))
+    (@effect allocates)
+    (call $list-builder.new<(ref $resource-loan-output)>))
+
+  (func $outputs-push
+    (export "outputs-push")
+    (param $b (ref $list-builder<(ref $resource-loan-output)>))
+    (param $owner i32)
+    (param $identity i32)
+    (@effect reads writes allocates)
+    (call $list-builder.push<(ref $resource-loan-output)> $b
+      (struct.new $resource-loan-output $owner $identity)))
+
+  (func $certify-outputs
+    (export "certify-outputs")
+    (param $b (ref $list-builder<(ref $resource-loan-event)>))
+    (param $out (ref $list-builder<(ref $resource-loan-output)>))
+    (result $Output)
+    (@effect reads writes allocates)
+    (@match
+      (call $resource-loans.certify-outputs (call $list-builder.finish<(ref $resource-loan-event)> $b) (call $list-builder.finish<(ref $resource-loan-output)> $out))
+      (@case ok ($proof) (@result.ok (call $resource-loans.length $proof)))
+      (@case err ($error) (@result.err $error))))
+
+  (func $ok
+    (export "output-ok")
+    (param $o $Output)
+    (result i32)
+    (@effect pure)
+    (@match $o
+      (@case ok ($n) 1)
+      (@case err ($e) 0)))
+
+  (func $value
+    (export "output-value")
+    (param $o $Output)
+    (result i32)
+    (@effect pure)
+    (@match $o
+      (@case ok ($n) $n)
+      (@case err ($e) -1)))
+
+  (func $error
+    (export "output-error")
+    (param $o $Output)
+    (param $field i32)
+    (result i32)
+    (@effect pure)
+    (@match $o
+      (@case ok ($n) -1)
+      (@case err ($e)
+        (if
+          (result i32)
+          $field
+          (then (struct.get $resource-loan-error $reason $e))
+          (else (struct.get $resource-loan-error $event $e))))
+    )))

@@ -21,8 +21,9 @@ The separate `inventoryProject` guest operation returns a checked result and
 an ordered function manifest: declaration/generated identifiers, original file
 and UTF-8 range, and normalized argument spellings. It uses request-local state
 and publishes copied snapshots. On rejection the manifest may be partial; it
-does not certify a successfully emitted module. The existing profile v4 counter
-schema and the portable compiler's five-operation ABI remain unchanged.
+does not certify a successfully emitted module. Inventory remains separate from
+counters; current [profile v5](selfhost-profiling.md) adds flat-form sharing hits.
+The portable compiler's five-operation ABI remains unchanged.
 
 The host joins a successful manifest to independently validated defined
 functions in emission order and checks both counts. Imported indices remain a

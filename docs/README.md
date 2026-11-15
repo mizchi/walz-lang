@@ -26,7 +26,8 @@ Historical evaluations and dated measurements retain their original language and
 | Immutable SIMD bitmaps and i32 columns | [SIMD collections](simd-collections.md), [library](../walz/simd/README.md) |
 | Dictionary-encoded string columns | [Dictionary columns](dictionary-column.md) |
 | Arquero-style table transformations and JS/TS facade | [Table processing](table.md) |
-| Compiler parts written in Walz: source parser, type/stack checker and Wasm backend | [Self-hosting](selfhost.md), [self-compiled stages](selfhost-stages.md), [modular frontend](selfhost-frontend.md), [checked ABI views](selfhost-abi.md), [specialization inventory and sharing](selfhost-sharing.md), [benchmarks and parity](selfhost-benchmark.md), [browser size](playground-size.md) |
+| Self-hosting coverage and remaining work | [Current status matrix](selfhost-parity.md#current-status), [stage verification](selfhost-stages.md) |
+| Compiler written in Walz: parser, independent validators and Core backend | [Self-hosting](selfhost.md), [self-compiled stages](selfhost-stages.md), [modular frontend](selfhost-frontend.md), [checked ABI views](selfhost-abi.md), [box ownership](selfhost-ownership.md), [exceptional ownership](selfhost-ownership-control.md), [resource loan contracts](selfhost-resource-loans.md), [resource source contracts](selfhost-resource-source.md), [host lifetime protocols](selfhost-resource-hosts.md), [Core resource compilation](selfhost-resource-codegen.md), [Core function imports](selfhost-imports.md), [native exceptions](selfhost-exceptions.md), [specialization inventory and sharing](selfhost-sharing.md), [benchmarks and parity](selfhost-benchmark.md), [browser size](playground-size.md) |
 | Read and write FlatBuffers | [FlatBuffers library](../walz/flatbuffers/README.md) |
 | Endian-specific integers and floating-point bytes | [Fixed-width byte access](byte-access.md) |
 | Checked sizes, offsets, and alignment | [Checked integers](checked-integers.md) |
@@ -58,7 +59,7 @@ Historical evaluations and dated measurements retain their original language and
 | --- | --- |
 | Types, effects, and memory analysis | [Static analysis](analysis.md), [JSON diagnostics and type queries](tooling.md) |
 | GC reachability, cleanup, and retained-memory checks | [Memory management](../MEMORY.md), [self-built compiler audit](selfhost-memory.md), [2026-11-12 audit](memory/20261112-audit-r2/README.md) |
-| Ownership, external resources, laws, and proof boundaries | [Verification](verification.md), [resources](resources.md), [independent kernels](../proof/README.md) |
+| Ownership, external resources, laws, and proof boundaries | [Verification](verification.md), [resources](resources.md), [WIT borrow lifetimes](wit-borrows.md), [independent kernels](../proof/README.md) |
 | Editor integration and errors | [LSP](lsp.md), [diagnostics](diagnostics.md) |
 | Language tests and benchmarks | [Testing](testing.md), [benchmarking](benchmarking.md) |
 | Generated code and compiler performance | [wasm-opt](wasm-opt.md), [SIMD measurements](simd-kernels.md), [Criterion](frontend-performance.md) |

@@ -1,0 +1,83 @@
+{
+  "suite": "walz-wit-borrows-v1",
+  "created": "2026-11-14T20:27:48.509Z",
+  "baseCommit": "ca41f6e3315a79e480cc978b818b3a5e5f5b5874",
+  "dirty": true,
+  "environment": {
+    "node": "v24.22.2",
+    "v8": "13.6.233.17-node.63",
+    "platform": "darwin",
+    "arch": "arm64",
+    "jcoTranspile": "0.23.0",
+    "wasmParser": "0.262.0",
+    "browser": "Chromium 156.0.8078.4"
+  },
+  "componentModel": {
+    "commit": "dd1fefc0c618382359feca6f2c758a2b3ef21c36",
+    "checked": "2026-11-15 JST",
+    "documents": [
+      "https://github.com/WebAssembly/component-model/blob/dd1fefc0c618382359feca6f2c758a2b3ef21c36/design/mvp/WIT.md",
+      "https://github.com/WebAssembly/component-model/blob/dd1fefc0c618382359feca6f2c758a2b3ef21c36/design/mvp/Explainer.md",
+      "https://github.com/WebAssembly/component-model/blob/dd1fefc0c618382359feca6f2c758a2b3ef21c36/design/mvp/Concurrency.md",
+      "https://github.com/WebAssembly/component-model/blob/dd1fefc0c618382359feca6f2c758a2b3ef21c36/design/mvp/CanonicalABI.md"
+    ]
+  },
+  "wasmTimeFixture": {
+    "commit": "b1f81d2ad4fc64fbe0e70a7cc5fccac1a7864c49",
+    "path": "tests/misc_testsuite/component-model/async/borrow-lend-async.wast",
+    "adaptations": "Standalone component; added delayed-acknowledgement modes 6/7; retained attribution and license."
+  },
+  "results": {
+    "nativeCasesPassed": true,
+    "canonicalModes": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "canonicalPassingModes": [
+      0,
+      2,
+      5,
+      7
+    ],
+    "canonicalTrapModes": [
+      1,
+      3,
+      4,
+      6
+    ],
+    "nodeClosedObjects": 27,
+    "nodeRetainedResultErrors": 12,
+    "browserClosedObjects": 33,
+    "browserRetainedResultErrors": 12,
+    "browserLiveObjectsAfterGc": 0
+  },
+  "note": "Result fields summarize passing assertions in the recorded test sources and logs. Red logs are development reproducers before later fixture extensions, not paired timing benchmarks.",
+  "sources": {
+    "runtime/jco-native-borrows.mjs": "2620dcf272d6418df7eb9e2dca7927e17bc05a82f0bf443d85eb67b3c5a8c2e0",
+    "runtime/jco-native-borrows.test.mjs": "0b694739f3219dd724ddf4b5563064462444120e446758cacb03a5fffa363a70",
+    "runtime/jco-native-results.mjs": "21d4313682872367a76c3bba15df89500d7a5e634ff076744ca1cfc30286ef4c",
+    "runtime/build-native.mjs": "07f12f0b1e04513118463b43296953630e5f7c6e85a43bbce98b905ccad8bfe1",
+    "runtime/build.mjs": "78c82ca2f9125fc8ddb59ceb492934944b2cb0114f3007db4aaca3607eeb170d",
+    "runtime/native-borrows.test.mjs": "a7a1bacaf54962af382dfbebf8ad1e7dcae9b6664f2594113821b39245b64465",
+    "runtime/native-resources.test.mjs": "514c505cf98b9fb08abd5505e8e20cebdd5accded30c095aa739bf7f939c8fc0",
+    "runtime/composition-resources.test.mjs": "e50c4d224701569ad60a24052c06937305a7ac4d5fe95b3e167385e14c55fdd6",
+    "runtime/testing/canonical-borrows.mjs": "a166c76f0680acefb2c8abb83c70630cdc68331d6ebfaa770e9b1cfedadaa83a",
+    "runtime/e2e/native-borrows.spec.mjs": "51ac1488e422d87d59097b6d060ca8a1b2922307de6b1db0255975445b34acab",
+    "runtime/serve-native-borrows.mjs": "95b3e3910eefb737068120f7e39e3b7df4ee002b4f544000f1e625636f53e542",
+    "playwright.native-borrows.config.mjs": "18afde5d939876a4388532127ff44955e91c0921558eade510226381e55ce612",
+    "tests/native_borrows.rs": "c91cd26d27ef56eccca82c4e097f9e1c0b094f9fb54738677733f20fa8f8616c",
+    "tests/component-fixtures/native-borrows.walz": "3faed37cae9254d74f82db01142e9b5f3cc43fc4f4d1ad77045d9dc81d99094a",
+    "tests/component-fixtures/native-borrows.wit": "ec39a6958ddaff89787df744eb7ede865aa11e77306bd877cd61cb23333d8422",
+    "tests/component-fixtures/native-borrows.json": "a5ae6ca13857a82aacab9cff48def6274b89e3b9d764406aba388751206189af",
+    "tests/component-fixtures/canonical-borrows.wat": "fec86e45743855b6ab675d4ca2f2990efca32393d8cdce7330f9feeda1a59715",
+    "tests/component-fixtures/canonical-borrows.LICENSE": "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5",
+    "Cargo.lock": "76c28cb35fffc74b840edd30949e4cedd8abd22ca1df1e6bd77f0dc8164088d9",
+    "pnpm-lock.yaml": "b8e5d669702be95df544c16d5637cd3e6b31a20ad1bd699a5be958e245d009af"
+  }
+}

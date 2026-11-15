@@ -1,11 +1,13 @@
 (module
+  (@use "walz:core" (type $list))
   (@use "./tree.walz" (type $tree) (func $tree.eq))
   (@use "../parser/parser.walz" (func $syntax.node-limit))
   (@export
     (opaque $atom-table)
     (func $atom-table.new)
     (func $atom-table.find)
-    (func $atom-table.insert))
+    (func $atom-table.insert)
+    (func $atom-table.eligible))
   (type $Keys (array (mut (ref null $tree))))
   (type $Ints (array (mut i32)))
   (type $atom-table
@@ -14,8 +16,8 @@
       (field $values (mut (ref $Ints)))
       (field $length (mut i32))))
   ;; Equality includes the complete source identity and byte spelling. This is
-  ;; leaf sharing, not type/layout equivalence or executable-expression CSE.
-  (func $same
+  ;; syntax sharing, not type/layout equivalence or executable-expression CSE.
+  (func $same-origin
     (param $a (ref $tree))
     (param $b (ref $tree))
     (result i32)
@@ -31,7 +33,7 @@
             (call $tree.eq $a $b))))
     ))
 
-  (func $hash
+  (func $hash-origin
     (param $n (ref $tree))
     (result i32)
     (@effect pure)
@@ -57,6 +59,100 @@
           (then (@recur $bytes (+ $i 1) (* (^ $hash (@bytes.get $bytes $i)) 16777619)))
           (else $hash))))
   )
+  ;; Only flat forms with at most four short atom children are cache keys.
+  ;; Equality retains every origin; no executable evaluation is shared.
+  (func $atom-table.eligible
+    (param $n (ref $tree))
+    (result i32)
+    (@effect pure)
+    (block
+      (result i32)
+      (if
+        (= (struct.get $tree $kind $n) 0)
+        (then
+          (return
+            (&&
+              (<= (@bytes.len (struct.get $tree $value $n)) 64)
+              (= (@list.len (ref $tree) (struct.get $tree $items $n)) 0))))
+        (else (nop)))
+      (if
+        (i32.eqz
+          (&&
+            (= (@bytes.len (struct.get $tree $value $n)) 0)
+            (&&
+              (|| (= (struct.get $tree $kind $n) 2) (= (struct.get $tree $kind $n) 8))
+              (<= (@list.len (ref $tree) (struct.get $tree $items $n)) 4))))
+        (then (return 0))
+        (else (nop)))
+      (@for-each $child (struct.get $tree $items $n)
+        (if
+          (i32.eqz
+            (&&
+              (= (struct.get $tree $kind $child) 0)
+              (&&
+                (<= (@bytes.len (struct.get $tree $value $child)) 64)
+                (= (@list.len (ref $tree) (struct.get $tree $items $child)) 0))))
+          (then (return 0))
+          (else (nop))))
+      1))
+
+  (func $same
+    (param $a (ref $tree))
+    (param $b (ref $tree))
+    (result i32)
+    (@effect allocates)
+    (block
+      (result i32)
+      (if
+        (i32.eqz
+          (&&
+            (= (= (struct.get $tree $kind $a) 0) (= (struct.get $tree $kind $b) 0))
+            (call $same-origin $a $b)))
+        (then (return 0))
+        (else (nop)))
+      (@let
+        (($xs (struct.get $tree $items $a))
+         ($ys (struct.get $tree $items $b)))
+        (block
+          (result i32)
+          (if
+            (!= (@list.len (ref $tree) $xs) (@list.len (ref $tree) $ys))
+            (then (return 0))
+            (else (nop)))
+          (@for $i
+            (bind $i i32 0)
+            (while (< $i (@list.len (ref $tree) $xs)))
+            (step (+ $i 1))
+            (if
+              (i32.eqz
+                (call $same-origin
+                  (@list.get (ref $tree) $xs $i)
+                  (@list.get (ref $tree) $ys $i)))
+              (then (return 0))
+              (else (nop))))
+          1))))
+
+  (func $hash
+    (param $n (ref $tree))
+    (result i32)
+    (@effect pure)
+    (@loop $items
+      (bind $i i32 0)
+      (bind $hash i32 (call $hash-origin $n))
+      (result i32)
+      (if
+        (result i32)
+        (= $i (@list.len (ref $tree) (struct.get $tree $items $n)))
+        (then $hash)
+        (else
+          (@recur $items
+            (+ $i 1)
+            (*
+              (^ $hash
+                (call $hash-origin
+                  (@list.get (ref $tree) (struct.get $tree $items $n) $i)))
+              16777619))))
+    ))
 
   (func $atom-table.new
     (result (ref $atom-table))
@@ -73,7 +169,7 @@
     (@effect reads allocates)
     (if
       (result i32)
-      (!= (struct.get $tree $kind $key) 0)
+      (i32.eqz (call $atom-table.eligible $key))
       (then -1)
       (else
         (@let
@@ -143,7 +239,7 @@
       (result i32)
       (if
         (||
-          (!= (struct.get $tree $kind $key) 0)
+          (i32.eqz (call $atom-table.eligible $key))
           (>= (struct.get $atom-table $length $t) (call $syntax.node-limit)))
         (then (return 0))
         (else (nop)))
